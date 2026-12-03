@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Arctic Scout</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div id="scene"></div>
+
+    <!-- HUD during the ride -->
+    <div id="hud" class="hidden">
+      <div id="ticket-chip"></div>
+      <div id="minimap">
+        <svg viewBox="0 0 140 230" aria-label="Route map Helsinki to Rovaniemi">
+          <path id="fi-shape" d="M38 222 L70 228 L104 214 L118 196 L112 168 L122 140 L116 112 L124 86 L112 58 L100 40 L106 18 L92 6 L80 16 L72 40 L60 58 L48 70 L52 92 L40 112 L30 136 L22 160 L26 186 L20 206 Z" />
+          <polyline id="rail" points="66,214 52,178 50,150 62,112 70,84 72,60" />
+          <polyline id="rail-done" points="66,214" />
+          <g id="stops"></g>
+          <circle id="train-dot" r="5" cx="66" cy="214" />
+        </svg>
+        <div id="map-meta"><span id="pct">0%</span><span id="eta">Helsinki</span></div>
+      </div>
+      <button id="sound" title="Conductor voice on/off">🔊</button>
+      <div id="disruption" class="hidden"><b>⚠ LIIKENNEHÄIRIÖ · TRAFFIC DISRUPTION</b><span id="disruption-text"></span></div>
+      <div id="feed"></div>
+      <div id="hint" class="hidden"></div>
+      <div id="help">WASD / arrows to walk · E to talk · walk right (→) to the restaurant car</div>
+    </div>
+
+    <!-- Ticket office -->
+    <div id="office" class="overlay">
+      <div class="panel office-panel">
+        <div class="brand">
+          <span class="logo">ARCTIC SCOUT</span>
+          <span class="route">Helsinki → Rovaniemi · Platform 9</span>
+        </div>
+        <h1>Ride to Lapland. Arrive with your competitor research.</h1>
+        <p class="lede">Tell us what you're building. Pick a class. Our agents research your market on the way north, and the report is waiting when you get off in Rovaniemi.</p>
+        <label class="idea-label" for="idea">What are you building?</label>
+        <input id="idea" placeholder="e.g. an AI meal planner for students" maxlength="200" />
+        <div id="tickets"></div>
+        <p id="office-error" class="error hidden"></p>
+        <p class="fine">Payments are handled by CREEM (test mode). Web research by Keenable. Reports by Claude.</p>
+      </div>
+    </div>
+
+    <!-- Waiting for payment -->
+    <div id="validating" class="overlay hidden">
+      <div class="panel small"><h2>Validating your ticket…</h2><p>Checking your CREEM payment.</p></div>
+    </div>
+
+    <!-- NPC question / popup -->
+    <div id="dialog" class="hidden">
+      <div class="dialog-head"><span id="dialog-name"></span><span id="dialog-role"></span></div>
+      <p id="dialog-text"></p>
+      <div id="dialog-meter" class="hidden"></div>
+      <div id="dialog-answer" class="hidden">
+        <input id="dialog-input" placeholder="Type your answer…" />
+        <button id="dialog-send">Answer</button>
+        <button id="dialog-skip" class="ghost">Skip</button>
+      </div>
+      <button id="dialog-close" class="ghost">Close (E)</button>
+    </div>
+
+    <!-- Arrival report -->
+    <div id="report" class="overlay hidden">
+      <div class="panel report-panel">
+        <div class="arrival">
+          <span class="station">ROVANIEMI</span>
+          <span class="arr-sub">Arctic Circle · you have arrived</span>
+        </div>
+        <div id="report-body"></div>
+        <div class="report-actions">
+          <button id="ride-again">New journey</button>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

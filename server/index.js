@@ -1,0 +1,233 @@
+import "dotenv/config";
+import express from "express";
+import crypto from "node:crypto";
+import * as research from "./research.js";
+import * as creem from "./creem.js";
+import * as llm from "./llm.js";
+import * as keenable from "./keenable.js";
+import * as passengers from "./passengers.js";
+import { landingPage } from "./landing.js";
+import fs from "node:fs";
+import pathLib from "node:path";
+
+const app = express();
+const jobs = new Map();
+const judgePassOn = () => process.env.JUDGE_PASS !== "false";
+
+// Webhook needs the raw body for the signature, so register it before express.json()
+app.post("/api/webhooks/creem", express.raw({ type: "*/*" }), (req, res) => {
+  const raw = req.body.toString("utf8");
+  if (!creem.verifyWebhook(raw, req.get("creem-signature"))) return res.status(401).send("bad signature");
+  let evt;
+  try {
+    evt = JSON.parse(raw);
+  } catch {
+    return res.status(400).send("bad json");
+  }
+  const type = evt.eventType || evt.type;
+  const obj = evt.object || evt.data || {};
+  const requestId = obj.request_id || obj.checkout?.request_id || obj.metadata?.journey_id;
+  console.log(`[creem] ${type} request_id=${requestId}`);
+  if (type === "checkout.completed" && requestId && jobs.has(requestId)) markPaid(jobs.get(requestId), "webhook");
+  res.sendStatus(200);
+});
+
+app.use(express.json());
+
+function start(job) {
+  if (job.status !== "awaiting_payment" && job.status !== "created") return;
+  job.status = "boarding";
+  job.startedAt = Date.now();
+  research.run(job).catch((e) => {
+    job.status = "error";
+    job.events.push({ at: Date.now(), agent: "sanna", text: `Something broke: ${e.message}`, kind: "warn" });
+  });
+}
+
+function markPaid(job, via) {
+  if (job.paid) return;
+  job.paid = { via, at: Date.now() };
+  job.events.push({ at: Date.now(), agent: "conductor", text: `Ticket validated (${via}). Welcome aboard!`, kind: "info" });
+  start(job);
+}
+
+function view(job, since = 0) {
+  return {
+    id: job.id,
+    idea: job.idea,
+    tier: job.tier,
+    status: job.status,
+    progress: job.progress,
+    paid: job.paid,
+    question: job.question,
+    personas: (job.personas || []).map(({ id, name, who, opener, interest, wouldPay, history }) => ({ id, name, who, opener, interest, wouldPay, talked: history.length > 0 })),
+    events: job.events.slice(since),
+    eventCount: job.events.length,
+    report: job.status === "done" ? job.report : null,
+    sources: job.status === "done" ? job.sources : null,
+  };
+}
+
+app.get("/api/config", (_req, res) =>
+  res.json({
+    tiers: research.TIERS,
+    agents: research.AGENTS,
+    models: llm.MODEL,
+    creem: creem.enabled() && Boolean(creem.TIER_PRODUCT().plus),
+    llm: llm.enabled(),
+    keenableKeyed: Boolean(process.env.KEENABLE_API_KEY),
+    judgePass: judgePassOn(),
+    productName: process.env.PRODUCT_NAME || "Arctic Scout",
+    // The ride follows the real research time. These are typical durations per class (seconds);
+    // the train never arrives before the report is ready, and never sooner than minRide.
+    ride: {
+      min: Number(process.env.MIN_RIDE_SECONDS || 30),
+      expected: {
+        eco: Number(process.env.RIDE_SECONDS_ECO || 60),
+        comfort: Number(process.env.RIDE_SECONDS_COMFORT || 120),
+        plus: Number(process.env.RIDE_SECONDS_PLUS || 240),
+      },
+    },
+  })
+);
+
+app.post("/api/journeys", async (req, res) => {
+  const idea = String(req.body.idea || "").trim().slice(0, 200);
+  const tier = req.body.tier;
+  if (!idea) return res.status(400).json({ error: "Tell us your product idea" });
+  if (!research.TIERS[tier]) return res.status(400).json({ error: "Unknown ticket class" });
+  const job = {
+    id: crypto.randomUUID(),
+    idea,
+    tier,
+    status: "created",
+    progress: 0,
+    events: [],
+    answers: {},
+    question: null,
+    createdAt: Date.now(),
+  };
+  jobs.set(job.id, job);
+
+  if (tier === "eco") {
+    start(job);
+    return res.json({ id: job.id });
+  }
+  if (req.body.judgePass && judgePassOn()) {
+    markPaid(job, "judge pass");
+    return res.json({ id: job.id });
+  }
+  const productId = creem.TIER_PRODUCT()[tier];
+  if (!creem.enabled() || !productId) {
+    jobs.delete(job.id);
+    return res.status(400).json({ error: "Payments are not set up yet (run npm run creem:setup)" });
+  }
+  try {
+    job.status = "awaiting_payment";
+    const appUrl = process.env.APP_URL || "http://localhost:5173";
+    const co = await creem.createCheckout({
+      productId,
+      requestId: job.id,
+      successUrl: `${appUrl}/?journey=${job.id}`,
+      metadata: { journey_id: job.id, tier },
+    });
+    job.checkoutId = co.id;
+    res.json({ id: job.id, checkoutUrl: co.checkout_url });
+  } catch (e) {
+    jobs.delete(job.id);
+    res.status(502).json({ error: e.message });
+  }
+});
+
+app.get("/api/journeys/:id", async (req, res) => {
+  const job = jobs.get(req.params.id);
+  if (!job) return res.status(404).json({ error: "No such journey" });
+  // Back from CREEM before the webhook landed: ask CREEM directly.
+  if (job.status === "awaiting_payment" && job.checkoutId && Date.now() - (job.lastCheck || 0) > 3000) {
+    job.lastCheck = Date.now();
+    try {
+      const co = await creem.getCheckout(job.checkoutId);
+      if (co.status === "completed") markPaid(job, "checkout");
+    } catch (e) {
+      console.warn("[creem] checkout lookup failed:", e.message);
+    }
+  }
+  res.json(view(job, Number(req.query.since || 0)));
+});
+
+app.post("/api/journeys/:id/answer", (req, res) => {
+  const job = jobs.get(req.params.id);
+  if (!job) return res.status(404).json({ error: "No such journey" });
+  job.answers[req.body.questionId] = String(req.body.answer || "").slice(0, 300) || "(skipped)";
+  res.json({ ok: true });
+});
+
+// Extra Plus perk: turn the recommended pricing into real CREEM products + a live checkout link.
+app.post("/api/journeys/:id/launch-pricing", async (req, res) => {
+  const job = jobs.get(req.params.id);
+  const tiers = job?.report?.pricingRecommendation?.tiers;
+  if (!job || job.tier !== "plus" || !tiers?.length) return res.status(400).json({ error: "Only for Extra Plus reports" });
+  if (!creem.enabled()) return res.status(400).json({ error: "CREEM is not configured" });
+  try {
+    const created = [];
+    for (const t of tiers.slice(0, 3)) {
+      const price = Math.max(100, Math.round(Number(t.price_eur || 0) * 100));
+      const monthly = /month/i.test(t.billing || "");
+      const p = await creem.createProduct({
+        name: `${job.idea.slice(0, 40)} · ${t.name}`,
+        description: t.includes || t.name,
+        price,
+        currency: "EUR",
+        billing_type: monthly ? "recurring" : "onetime",
+        ...(monthly ? { billing_period: "every-month" } : {}),
+      });
+      const co = await creem.createCheckout({ productId: p.id, requestId: `${job.id}-${p.id}` });
+      created.push({ name: t.name, price_eur: price / 100, billing: monthly ? "monthly" : "once", productId: p.id, checkoutUrl: co.checkout_url });
+    }
+    res.json({ created });
+  } catch (e) {
+    res.status(502).json({ error: e.message });
+  }
+});
+
+// Talk to a fellow passenger (simulated buyer)
+app.post("/api/journeys/:id/chat", async (req, res) => {
+  const job = jobs.get(req.params.id);
+  const p = job?.personas?.find((x) => x.id === req.body.personaId);
+  if (!p) return res.status(404).json({ error: "That passenger got off the train" });
+  const message = String(req.body.message || "").trim().slice(0, 400);
+  if (!message) return res.status(400).json({ error: "Say something first" });
+  try {
+    res.json(await passengers.chat(job, p, message));
+  } catch (e) {
+    res.status(502).json({ error: e.message });
+  }
+});
+
+// Turn the report into a launch-ready landing page (single HTML file)
+app.post("/api/journeys/:id/landing", async (req, res) => {
+  const job = jobs.get(req.params.id);
+  if (!job?.report) return res.status(400).json({ error: "Finish the ride first" });
+  try {
+    job.landing ||= await landingPage(job);
+    res.json({ html: job.landing });
+  } catch (e) {
+    res.status(502).json({ error: e.message });
+  }
+});
+
+app.get("/api/stats", (_req, res) => res.json({ keenable: keenable.stats, journeys: jobs.size }));
+
+// Production: serve the built game from the same service (npm run build first)
+const dist = pathLib.resolve("dist");
+if (fs.existsSync(dist)) {
+  app.use(express.static(dist));
+  app.get(/^\/(?!api\/).*/, (_req, res) => res.sendFile(pathLib.join(dist, "index.html")));
+}
+
+const port = Number(process.env.API_PORT || process.env.PORT || 8787);
+app.listen(port, () =>
+  console.log(
+    `${process.env.PRODUCT_NAME || "Arctic Scout"} API on :${port} | Claude: ${llm.enabled() ? "on" : "OFF"} | CREEM: ${creem.enabled() ? "on" : "OFF"} | Keenable: ${process.env.KEENABLE_API_KEY ? "keyed" : "keyless"}`
+  )
+);

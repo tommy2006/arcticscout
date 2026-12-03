@@ -1,0 +1,547 @@
+import * as THREE from "three";
+import { CSS2DRenderer, CSS2DObject } from "three/addons/renderers/CSS2DRenderer.js";
+import { buildWorld } from "./world.js";
+import { renderReport } from "./report.js";
+
+const $ = (id) => document.getElementById(id);
+const api = async (path, opts = {}) => {
+  const r = await fetch(path, { headers: { "Content-Type": "application/json" }, ...opts });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(j.error || `HTTP ${r.status}`), { status: r.status });
+  return j;
+};
+const escapeHtml = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// ---------- renderer / scene ----------
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+$("scene").appendChild(renderer.domElement);
+const labels = new CSS2DRenderer();
+Object.assign(labels.domElement.style, { position: "absolute", top: "0", pointerEvents: "none" });
+$("scene").appendChild(labels.domElement);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 400);
+function resize() {
+  renderer.setSize(innerWidth, innerHeight);
+  labels.setSize(innerWidth, innerHeight);
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+}
+addEventListener("resize", resize);
+resize();
+const world = buildWorld(scene);
+
+// ---------- state ----------
+let config = null;
+let journey = null;
+let shownProgress = 0;
+let ridingSince = 0;
+const keys = new Set();
+let dialog = null; // { actor, mode: "info" | "question" | "chat" }
+let activeQuestion = null;
+let pendingQuestion = null;
+let disrupted = false;
+let soundOn = true;
+
+// ---------- voice (browser text-to-speech) ----------
+function speak(text, lang = "en-GB") {
+  if (!soundOn || !("speechSynthesis" in window)) return;
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = lang;
+  u.rate = lang.startsWith("fi") ? 0.95 : 1.02;
+  const v = speechSynthesis.getVoices().find((x) => x.lang?.startsWith(lang.slice(0, 2)));
+  if (v) u.voice = v;
+  speechSynthesis.speak(u);
+}
+function announce(fi, en) {
+  say(world.conductor, en);
+  speak(fi, "fi-FI");
+  speak(en, "en-GB");
+}
+$("sound").onclick = () => {
+  soundOn = !soundOn;
+  $("sound").textContent = soundOn ? "🔊" : "🔇";
+  if (!soundOn) speechSynthesis?.cancel();
+};
+
+// ---------- labels & bubbles ----------
+function attachLabel(obj, html, cls = "npc-label", y = 2.1) {
+  const div = document.createElement("div");
+  div.className = cls;
+  div.innerHTML = html;
+  const l = new CSS2DObject(div);
+  l.position.set(0, y, 0);
+  obj.add(l);
+  return l;
+}
+function say(actor, text, kind = "") {
+  if (!actor) return;
+  if (actor.bubble) actor.mesh.remove(actor.bubble);
+  actor.bubble = attachLabel(actor.mesh, escapeHtml(text), `bubble ${kind}`, 2.25);
+  clearTimeout(actor.bubbleTimer);
+  if (kind !== "question") actor.bubbleTimer = setTimeout(() => { actor.mesh.remove(actor.bubble); actor.bubble = null; }, 4500);
+  actor.lastLine = text;
+}
+world.attachThingLabels((t) =>
+  t.kind === "extra" ? attachLabel(t.mesh, `${t.name} <small>${t.role}</small>`) : attachLabel(t.mesh, t.name, "npc-label", t.kind === "food" ? 0.55 : 1.2)
+);
+
+// ---------- ticket office ----------
+async function initOffice() {
+  for (let i = 0; ; i++) {
+    try {
+      config = await api("/api/config");
+      break;
+    } catch {
+      $("office-error").textContent = "Liikennehäiriö: can't reach the station server. Retrying…";
+      $("office-error").classList.remove("hidden");
+      await wait(Math.min(5000, 1000 * (i + 1)));
+    }
+  }
+  $("office-error").classList.add("hidden");
+  document.title = config.productName;
+  document.querySelector(".logo").textContent = config.productName.toUpperCase();
+  const t = config.tiers;
+  const card = (key, perks, cta) => `
+    <div class="ticket ${key}">
+      ${key === "plus" ? '<span class="badge">MOST POPULAR · OPUS</span>' : ""}
+      <span class="cls">${t[key].label}</span>
+      <span class="price">${t[key].priceEur ? "€" + t[key].priceEur : "Free"}</span>
+      <ul>${perks.map((p) => `<li>${p}</li>`).join("")}</ul>
+      <span class="model">Agent model: ${config.models[key]}</span>
+      <button data-tier="${key}">${cta}</button>
+      ${key !== "eco" && config.judgePass ? `<button class="judge" data-tier="${key}" data-judge="1">Judge pass (skip payment)</button>` : ""}
+    </div>`;
+  $("tickets").innerHTML =
+    card("eco", ["Quick web scan", `Top ${t.eco.competitors} competitors with links`, "Chat with fellow passengers (potential buyers)"], "Board for free") +
+    card("comfort", ["Deep research across 5 searches", `Up to ${t.comfort.competitors} competitors`, "Their pricing pages read for you", "Strengths, weaknesses, market notes"], "Buy ticket · €5") +
+    card("plus", ["Everything in Extra Comfort", "Agents walk over and ask you clarifying questions", "Competitor pricing history (Keenable Time Machine)", "Gaps, positioning and a pricing plan you launch in CREEM", "A launch-ready landing page"], "Buy ticket · €10");
+  $("tickets").addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-tier]");
+    if (b) buy(b.dataset.tier, Boolean(b.dataset.judge), b);
+  });
+}
+
+async function buy(tier, judgePass, btn) {
+  const idea = $("idea").value.trim();
+  const err = $("office-error");
+  err.classList.add("hidden");
+  if (!idea) {
+    err.textContent = "First tell us what you're building.";
+    err.classList.remove("hidden");
+    $("idea").focus();
+    return;
+  }
+  btn.disabled = true;
+  try {
+    const r = await api("/api/journeys", { method: "POST", body: JSON.stringify({ idea, tier, judgePass }) });
+    if (r.checkoutUrl) {
+      location.href = r.checkoutUrl; // CREEM hosted checkout, comes back with ?journey=<id>
+      return;
+    }
+    board(r.id, tier, idea);
+  } catch (e) {
+    err.textContent = e.status ? e.message : "Liikennehäiriö: no connection to the station. Check your internet and try again.";
+    err.classList.remove("hidden");
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function resumeFromCheckout(id) {
+  $("office").classList.add("hidden");
+  $("validating").classList.remove("hidden");
+  for (let i = 0; i < 60; i++) {
+    try {
+      const j = await api(`/api/journeys/${id}`);
+      if (j.status !== "awaiting_payment") {
+        $("validating").classList.add("hidden");
+        history.replaceState(null, "", "/");
+        board(id, j.tier, j.idea);
+        return;
+      }
+    } catch {}
+    await wait(1500);
+  }
+  $("validating").querySelector("p").textContent = "We couldn't confirm the payment yet. Is the CREEM webhook forwarding running?";
+}
+
+// ---------- boarding ----------
+function board(id, tier, idea) {
+  journey = { id, tier, idea, eventCount: 0, done: false, failures: 0, approached: new Set(), personas: [], announced: {} };
+  shownProgress = 0;
+  ridingSince = performance.now();
+  $("office").classList.add("hidden");
+  $("report").classList.add("hidden");
+  $("hud").classList.remove("hidden");
+  $("feed").innerHTML = "";
+  $("ticket-chip").innerHTML = `<b>${config.tiers[tier].label}</b> · ${escapeHtml(idea)}`;
+  world.setupAgents(tier, config.agents, (a) => attachLabel(a.mesh, `${a.name} <small>${a.role}</small>`));
+  world.seatPlayer(tier);
+  world.conductor.label ||= attachLabel(world.conductor.mesh, `Konduktööri <small>Conductor</small>`);
+  announce("Hyvää matkaa! Seuraava pysäkki Rovaniemi.", `Welcome aboard the ${config.productName} to Rovaniemi. The ride takes about ${Math.round(config.ride.expected[tier] / 60) || 1} minutes. Your agents are already working, so enjoy the sauna and the restaurant car.`);
+  poll();
+  scheduleEasterEggs();
+}
+
+async function poll() {
+  if (!journey || journey.done) return;
+  try {
+    const j = await api(`/api/journeys/${journey.id}?since=${journey.eventCount}`);
+    if (journey.failures >= 2) endDisruption();
+    journey.failures = 0;
+    journey.eventCount = j.eventCount;
+    journey.progress = j.progress;
+    for (const ev of j.events) onEvent(ev);
+    if (j.personas?.length && !Object.keys(world.passengers).length)
+      world.setupPassengers(j.personas, (a) => attachLabel(a.mesh, `${a.name} <small>Passenger</small>`));
+    journey.personas = j.personas || journey.personas;
+    if (j.question && (!activeQuestion || activeQuestion.id !== j.question.id)) {
+      if (dialog || anyoneWalking()) pendingQuestion = j.question;
+      else askQuestion(j.question);
+    }
+    if (j.status === "done") {
+      journey.report = j.report;
+      journey.sources = j.sources;
+      journey.researchDone = true;
+    }
+    if (j.status === "error") journey.researchDone = true;
+  } catch (e) {
+    if (e.status === 404) {
+      startDisruption("The server lost our booking (it probably restarted). Please board again.");
+      journey.researchDone = true;
+      return;
+    }
+    if (++journey.failures === 2) startDisruption();
+  }
+  setTimeout(poll, journey.failures ? Math.min(5000, 900 * journey.failures) : 900);
+}
+
+function onEvent(ev) {
+  const actor = ev.agent === "conductor" ? world.conductor : world.agents[ev.agent];
+  const name = actor?.name || ev.agent;
+  feed(name, ev.text, ev.kind);
+  if (ev.kind === "disruption") {
+    flashDisruption(ev.text);
+    return;
+  }
+  if (ev.kind !== "question") say(actor, ev.text);
+  if (actor?.laptop) actor.laptop.material.emissiveIntensity = 2.5;
+}
+function feed(name, text, kind = "") {
+  const div = document.createElement("div");
+  div.className = `feed-item ${kind}`;
+  div.innerHTML = `<b>${escapeHtml(name)}</b> ${escapeHtml(text)}`;
+  $("feed").appendChild(div);
+  while ($("feed").children.length > 8) $("feed").firstChild.remove();
+}
+
+// ---------- train disruption (network / API trouble) ----------
+function startDisruption(msg) {
+  if (disrupted) return;
+  disrupted = true;
+  world.setSpeed(0);
+  $("disruption-text").textContent = msg || "Liikennehäiriö: we lost the connection. The train has stopped. Reconnecting…";
+  $("disruption").classList.remove("hidden");
+  announce("Hyvät matkustajat, liikennehäiriö.", "Dear passengers, we have a traffic disruption. We'll continue as soon as the line is clear.");
+}
+function endDisruption() {
+  if (!disrupted) return;
+  disrupted = false;
+  world.setSpeed(1);
+  $("disruption").classList.add("hidden");
+  announce("Matka jatkuu.", "The line is clear. We narrowly escaped that one! Continuing north.");
+}
+function flashDisruption(text) {
+  if (disrupted) return;
+  world.setSpeed(0.15);
+  $("disruption-text").textContent = text;
+  $("disruption").classList.remove("hidden");
+  speak("Liikennehäiriö!", "fi-FI");
+  setTimeout(() => { if (!disrupted) { world.setSpeed(1); $("disruption").classList.add("hidden"); } }, 6000);
+}
+addEventListener("offline", () => journey && !journey.done && startDisruption("You're offline. The train has stopped until the connection is back."));
+addEventListener("online", () => endDisruption());
+
+// ---------- agents' clarifying questions (Extra Plus) ----------
+function anyoneWalking() {
+  return [...Object.values(world.agents), ...Object.values(world.passengers)].some((a) => a.target);
+}
+function askQuestion(q) {
+  activeQuestion = q;
+  pendingQuestion = null;
+  const a = world.agents[q.agent];
+  if (!a) return;
+  a.walkTo(world.player.position.clone().add(new THREE.Vector3(1.0, 0, 0)), () => {
+    say(a, q.text, "question");
+    openDialog(a, q.text, "question");
+  });
+}
+
+// ---------- passengers: simulated buyers walk up and talk ----------
+function maybeSendPassenger() {
+  if (!journey || journey.done || dialog || disrupted || anyoneWalking() || pendingQuestion) return;
+  const next = Object.values(world.passengers).find((p) => !journey.approached.has(p.key));
+  if (!next) return;
+  journey.approached.add(next.key);
+  next.walkTo(world.player.position.clone().add(new THREE.Vector3(-1.0, 0, 0)), () => {
+    say(next, next.persona.opener, "question");
+    openDialog(next, next.persona.opener, "chat");
+  });
+}
+setInterval(() => {
+  if (journey && performance.now() - ridingSince > 9000) maybeSendPassenger();
+}, 11000);
+
+async function sendChat(text) {
+  const a = dialog?.actor;
+  if (!a || !text) return;
+  $("dialog-input").value = "";
+  $("dialog-text").innerHTML += `<br><b>You:</b> ${escapeHtml(text)}`;
+  $("dialog-send").disabled = true;
+  try {
+    const r = await api(`/api/journeys/${journey.id}/chat`, { method: "POST", body: JSON.stringify({ personaId: a.key, message: text }) });
+    $("dialog-text").innerHTML += `<br><b>${escapeHtml(a.name)}:</b> ${escapeHtml(r.reply)}`;
+    $("dialog-meter").innerHTML = `Would buy: <b>${r.interest}%</b>${r.wouldPay ? ` · would pay up to <b>€${escapeHtml(r.wouldPay)}</b>/mo` : ""}`;
+    $("dialog-meter").classList.remove("hidden");
+    say(a, r.reply);
+    const p = journey.personas.find((x) => x.id === a.key);
+    if (p) Object.assign(p, { interest: r.interest, wouldPay: r.wouldPay, talked: true });
+  } catch (e) {
+    $("dialog-text").innerHTML += `<br><i>(${escapeHtml(e.status ? e.message : "Liikennehäiriö: the message didn't get through")})</i>`;
+  } finally {
+    $("dialog-send").disabled = false;
+    $("dialog-input").focus();
+  }
+}
+
+// ---------- dialog ----------
+function openDialog(actor, text, mode = "info") {
+  dialog = { actor, mode };
+  $("dialog-name").textContent = actor.name;
+  $("dialog-role").textContent = actor.kind === "passenger" ? actor.persona.who : actor.role || "";
+  $("dialog-text").innerHTML = escapeHtml(text);
+  $("dialog-meter").classList.add("hidden");
+  $("dialog-answer").classList.toggle("hidden", mode === "info");
+  $("dialog-skip").classList.toggle("hidden", mode !== "question");
+  $("dialog-send").textContent = mode === "chat" ? "Reply" : "Answer";
+  $("dialog-close").classList.toggle("hidden", mode === "question");
+  $("dialog").classList.remove("hidden");
+  if (mode !== "info") setTimeout(() => $("dialog-input").focus(), 50);
+}
+function closeDialog() {
+  const d = dialog;
+  $("dialog").classList.add("hidden");
+  dialog = null;
+  if (d?.mode === "chat" && d.actor.returnToSeat) {
+    if (d.actor.bubble) { d.actor.mesh.remove(d.actor.bubble); d.actor.bubble = null; }
+    say(d.actor, "Hyvää matkaa!");
+    d.actor.returnToSeat();
+  }
+  if (pendingQuestion) setTimeout(() => !dialog && askQuestion(pendingQuestion), 1500);
+}
+async function answer(text) {
+  const q = activeQuestion;
+  const a = world.agents[q?.agent];
+  closeDialog();
+  $("dialog-input").value = "";
+  if (!q) return;
+  try {
+    await api(`/api/journeys/${journey.id}/answer`, { method: "POST", body: JSON.stringify({ questionId: q.id, answer: text }) });
+  } catch {}
+  if (a) {
+    if (a.bubble) { a.mesh.remove(a.bubble); a.bubble = null; }
+    say(a, text ? "Kiitos! That helps." : "Okay, I'll assume.");
+    a.returnToSeat();
+  }
+}
+const submit = () => (dialog?.mode === "chat" ? sendChat($("dialog-input").value.trim()) : answer($("dialog-input").value.trim()));
+$("dialog-send").onclick = submit;
+$("dialog-skip").onclick = () => answer("");
+$("dialog-input").addEventListener("keydown", (e) => {
+  e.stopPropagation();
+  if (e.key === "Enter") submit();
+  if (e.key === "Escape" && dialog?.mode === "chat") closeDialog();
+});
+$("dialog-close").onclick = closeDialog;
+
+// ---------- input ----------
+addEventListener("keydown", (e) => {
+  if (document.activeElement?.tagName === "INPUT") return;
+  const k = e.key.toLowerCase();
+  keys.add(k);
+  if (k !== "e" || !journey || journey.done) return;
+  if (dialog && dialog.mode !== "question") return closeDialog();
+  if (dialog) return;
+  const near = world.nearestInteractable();
+  if (!near) return;
+  if (near.kind === "passenger") return openDialog(near, near.persona.opener, "chat");
+  if (near.kind === "loyly") {
+    world.loyly();
+    speak("Löylyä!", "fi-FI");
+  }
+  let line = near.info || near.lastLine || near.idle || "Hei!";
+  if (near.kind === "conductor" && journey.tier !== "plus")
+    line = "Lippu, kiitos! Psst: in Extra Plus the agents ask you questions, check how competitor prices changed, and build your landing page. Upgrade after this ride.";
+  if (near === world.pertti) speak("Perkele!", "fi-FI");
+  openDialog(near, line, "info");
+});
+addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
+
+// ---------- easter eggs ----------
+function scheduleEasterEggs() {
+  const tick = () => {
+    if (!journey || journey.done) return;
+    if (!dialog) {
+      const r = Math.random();
+      if (r < 0.5) { say(world.pertti, "PERKELE!"); speak("Perkele!", "fi-FI"); }
+      else if (r < 0.8) say(world.sleeper, "Zzz… zzz… is this Oulu?");
+      else say(world.pertti, "Who opened the window? It's minus twenty-five!");
+    }
+    setTimeout(tick, 25000 + Math.random() * 25000);
+  };
+  setTimeout(tick, 18000);
+}
+
+// ---------- ride / arrival ----------
+function rideProgress(now) {
+  if (!journey) return 0;
+  if (disrupted) {
+    journey.pausedMs = (journey.pausedMs || 0) + 16;
+    return shownProgress;
+  }
+  // The ride lasts as long as the real research (a few minutes on Extra Plus).
+  // Pace by the class's typical duration, never run far ahead of the agents,
+  // hold at 96% ("approaching Rovaniemi") until the report exists, then pull in.
+  const elapsed = (now - ridingSince - (journey.pausedMs || 0)) / 1000;
+  const expected = config.ride.expected[journey.tier] || 120;
+  const timeP = elapsed / expected;
+  const minDone = elapsed >= config.ride.min;
+  let target;
+  if (journey.researchDone) target = minDone ? 1 : Math.max(timeP, elapsed / config.ride.min);
+  else target = Math.min(0.96, timeP, 0.35 + (journey.progress || 0) * 0.65);
+  shownProgress += (Math.max(shownProgress, Math.min(1, target)) - shownProgress) * 0.03;
+  if (journey.researchDone && minDone && shownProgress > 0.995) shownProgress = 1;
+  return shownProgress;
+}
+
+function arrive() {
+  journey.done = true;
+  $("hud").classList.add("hidden");
+  if (dialog) closeDialog();
+  speak("Saavumme Rovaniemelle. Tervetuloa Lappiin!", "fi-FI");
+  speak("We are arriving at Rovaniemi. Welcome to Lapland. Your report is ready.", "en-GB");
+  $("report").classList.remove("hidden");
+  $("report-body").innerHTML = renderReport(journey, config);
+  const launch = $("launch-pricing");
+  if (launch)
+    launch.onclick = async () => {
+      launch.disabled = true;
+      launch.textContent = "Creating products in CREEM…";
+      try {
+        const r = await api(`/api/journeys/${journey.id}/launch-pricing`, { method: "POST" });
+        $("launch-result").innerHTML = r.created
+          .map((c) => `✔ ${escapeHtml(c.name)} · €${c.price_eur} ${c.billing} · <a href="${c.checkoutUrl}" target="_blank" rel="noopener">checkout link</a>`)
+          .join("<br>");
+        launch.textContent = "Launched in CREEM";
+      } catch (e) {
+        $("launch-result").textContent = e.message;
+        launch.disabled = false;
+        launch.textContent = "Try again";
+      }
+    };
+  const landing = $("make-landing");
+  if (landing)
+    landing.onclick = async () => {
+      landing.disabled = true;
+      landing.textContent = "Designing your landing page…";
+      const win = window.open("", "_blank");
+      try {
+        const r = await api(`/api/journeys/${journey.id}/landing`, { method: "POST" });
+        const url = URL.createObjectURL(new Blob([r.html], { type: "text/html" }));
+        if (win) win.location = url;
+        $("landing-result").innerHTML = `<a href="${url}" target="_blank" rel="noopener">Open landing page</a> · <a href="${url}" download="landing.html">Download HTML</a>`;
+        landing.textContent = "Landing page ready";
+      } catch (e) {
+        win?.close();
+        $("landing-result").textContent = e.message;
+        landing.disabled = false;
+        landing.textContent = "Try again";
+      }
+    };
+  const up = $("upgrade");
+  if (up) up.onclick = resetToOffice;
+}
+
+function resetToOffice() {
+  journey = null;
+  speechSynthesis?.cancel();
+  $("report").classList.add("hidden");
+  $("hud").classList.add("hidden");
+  $("office").classList.remove("hidden");
+}
+$("ride-again").onclick = resetToOffice;
+
+// ---------- minimap ----------
+const STOPS = [["Helsinki", 0], ["Tampere", 0.22], ["Oulu", 0.68], ["Rovaniemi", 1]];
+const railPts = $("rail").getAttribute("points").split(" ").map((p) => p.split(",").map(Number));
+const segLens = railPts.slice(1).map((p, i) => Math.hypot(p[0] - railPts[i][0], p[1] - railPts[i][1]));
+const railLen = segLens.reduce((a, b) => a + b, 0);
+function railPoint(t) {
+  let d = t * railLen;
+  for (let i = 0; i < segLens.length; i++) {
+    if (d <= segLens[i] || i === segLens.length - 1) {
+      const f = Math.min(1, d / segLens[i]);
+      const [x0, y0] = railPts[i], [x1, y1] = railPts[i + 1];
+      return { x: x0 + (x1 - x0) * f, y: y0 + (y1 - y0) * f, i };
+    }
+    d -= segLens[i];
+  }
+}
+$("stops").innerHTML =
+  STOPS.map(([n, t]) => { const p = railPoint(t); return `<circle cx="${p.x}" cy="${p.y}" r="2.6"/><text x="${p.x + 6}" y="${p.y + 3}">${n}</text>`; }).join("") +
+  `<line id="arctic-circle" x1="20" x2="128" y1="74" y2="74"/><text x="84" y="70" style="fill:#7dd3fc;font-size:7px">Arctic Circle</text>`;
+function updateMap(p) {
+  const pt = railPoint(p);
+  $("train-dot").setAttribute("cx", pt.x);
+  $("train-dot").setAttribute("cy", pt.y);
+  $("rail-done").setAttribute("points", [...railPts.slice(0, pt.i + 1), [pt.x, pt.y]].map((q) => q.join(",")).join(" "));
+  $("pct").textContent = `${Math.round(p * 100)}%`;
+  const next = STOPS.find(([, t]) => t > p + 0.001);
+  $("eta").textContent = disrupted ? "Stopped" : p >= 1 ? "Arrived" : p > 0.95 && !journey?.researchDone ? "Approaching Rovaniemi" : next ? `→ ${next[0]}` : "Rovaniemi";
+  // conductor announcements as we pass the stops
+  for (const [n, t] of STOPS.slice(1, 3))
+    if (p >= t && !journey.announced[n]) {
+      journey.announced[n] = true;
+      announce(`Ohitamme ${n === "Oulu" ? "Oulun" : "Tampereen"}.`, `We're passing ${n}. ${n === "Oulu" ? "Snow ahead, Lapland is close." : "Next: the long stretch north."}`);
+    }
+}
+
+// ---------- loop ----------
+const clock = new THREE.Clock();
+function tick() {
+  const dt = Math.min(clock.getDelta(), 0.05);
+  const now = performance.now();
+  const p = journey ? rideProgress(now) : 0;
+  world.update(dt, journey ? p : 0.12 + 0.05 * Math.sin(now / 4000), keys, !dialog);
+  if (journey && !journey.done) {
+    updateMap(p);
+    const near = world.nearestInteractable();
+    $("hint").classList.toggle("hidden", !near || Boolean(dialog));
+    if (near) $("hint").textContent = `E · ${near.kind === "food" || near.kind === "thing" ? "look at" : near.kind === "loyly" ? "throw löyly on the" : "talk to"} ${near.name}`;
+    if (p >= 1 && journey.researchDone) arrive();
+  }
+  world.followCamera(camera, dt, Boolean(journey));
+  renderer.render(scene, camera);
+  labels.render(scene, camera);
+  requestAnimationFrame(tick);
+}
+
+// ---------- boot ----------
+tick();
+initOffice().then(() => {
+  const resumeId = new URLSearchParams(location.search).get("journey");
+  if (resumeId) resumeFromCheckout(resumeId);
+});
