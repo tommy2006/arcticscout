@@ -58,6 +58,7 @@ const voice = { queue: [], current: null, startedAt: 0, ttsBroken: false };
 function playNextLine() {
   if (voice.current || !voice.queue.length) return;
   const line = voice.queue.shift();
+  if (line.stale && line.stale()) return playNextLine(); // the train has already moved past what this line is about
   const token = {};
   voice.current = { ...line, token };
   voice.startedAt = performance.now();
@@ -126,10 +127,11 @@ function speak(text) {
   playNextLine();
 }
 // Conductor announcement: interrupts chatter, replaces an older announcement that hasn't started.
-function announce(text) {
+// `stale` (optional) says when the line is no longer true, e.g. the train already passed the next stop.
+function announce(text, stale = null) {
   say(world.conductor, text);
   if (!voiceOk()) return;
-  voice.queue = [{ text, kind: "announce" }];
+  voice.queue = [{ text, kind: "announce", stale }];
   if (voice.current?.kind === "chatter") cutCurrent();
   playNextLine();
 }
@@ -322,6 +324,7 @@ function departIfBoarded() {
   journey.phase = "riding";
   ridingSince = performance.now();
   world.setDoors(false);
+  world.setStation("riding"); // the train pulls out: Helsinki Central and the platform are left behind
   if (!disrupted) world.setSpeed(1);
   const mins = Math.round(config.ride.expected[journey.tier] / 60) || 1;
   announce(`Doors closing. Welcome aboard InterCity 23. Next stop Rovaniemi, in about ${mins} minute${mins === 1 ? "" : "s"}. Your agents are already at work.`);
@@ -335,6 +338,12 @@ function arriveAtStation() {
   world.setDoors(true);
   if (dialog) closeDialog();
   announce("Rovaniemi, final stop. Your report is in your mailbox on the path to Kaamos Lodge. Dress warm!");
+  // easter egg: Santa tumbles off his sleigh onto the platform right outside your window
+  world.santaFall((santa, line) => {
+    santa.label ||= nameTag(santa, "Santa Claus");
+    say(santa, line);
+    feed("Santa Claus", line);
+  });
   feed("Conductor", "Rovaniemi! Step out through the yellow door and follow the path to Kaamos Lodge (→). Your report is in your mailbox along the way (press E or O).", "done");
   if (world.gear.size < 2) feed("Conductor", "It's −25 °C and you're missing winter gear. You'll be slow and shivering out there.", "warn");
   setTimeout(() => journey?.phase === "arrived" && $("skip-walk").classList.remove("hidden"), 30000);
@@ -373,9 +382,15 @@ async function poll() {
   setTimeout(poll, journey.failures ? Math.min(5000, 900 * journey.failures) : 900);
 }
 
+// towns along the line (share of the trip), so a disruption is always somewhere just ahead of the train
+const LINE_TOWNS = [["Riihimäki", 0.07], ["Hämeenlinna", 0.12], ["Tampere", 0.2], ["Seinäjoki", 0.4], ["Kokkola", 0.55], ["Oulu", 0.756], ["Kemi", 0.88], ["Rovaniemi", 1]];
 function onEvent(ev) {
   const actor = ev.agent === "conductor" ? world.conductor : world.agents[ev.agent];
   const name = actor?.name || ev.agent;
+  if (ev.kind === "disruption") {
+    const town = (LINE_TOWNS.find(([, t]) => t > shownProgress + 0.01) || LINE_TOWNS[LINE_TOWNS.length - 1])[0];
+    ev = { ...ev, text: ev.text.replace("on the line ahead", `near ${town}`) };
+  }
   feed(name, ev.text, ev.kind);
   if (ev.kind === "disruption") {
     flashDisruption(ev.text);
@@ -602,12 +617,12 @@ function scheduleEasterEggs() {
 }
 
 // ---------- ride / arrival ----------
-function rideProgress(now) {
+function rideProgress(now, dt) {
   if (!journey) return 0;
   if (journey.phase === "platform") return 0;
   if (journey.phase === "arrived") return 1;
   if (disrupted) {
-    journey.pausedMs = (journey.pausedMs || 0) + 16;
+    journey.pausedMs = (journey.pausedMs || 0) + dt * 1000; // real time stopped, not a guess per frame
     return shownProgress;
   }
   // The ride lasts as long as the real research (a few minutes on Extra Plus).
@@ -620,7 +635,10 @@ function rideProgress(now) {
   let target;
   if (journey.researchDone) target = minDone ? 1 : Math.max(timeP, elapsed / config.ride.min);
   else target = Math.min(0.96, timeP, 0.35 + (journey.progress || 0) * 0.65);
-  shownProgress += (Math.max(shownProgress, Math.min(1, target)) - shownProgress) * 0.03;
+  // ease toward the target at the same pace on any screen, and never leap: at most 6% of the trip per second,
+  // so the voice announcing a stop always matches where the train is
+  const step = (Math.max(shownProgress, Math.min(1, target)) - shownProgress) * (1 - Math.exp(-dt * 1.8));
+  shownProgress += Math.min(step, 0.06 * dt);
   if (journey.researchDone && minDone && shownProgress > 0.995) shownProgress = 1;
   return shownProgress;
 }
@@ -736,11 +754,14 @@ function updateMap(p) {
   $("eta").textContent = disrupted ? "Stopped" : p >= 1 ? "Arrived" : p > 0.95 && !journey?.researchDone ? "Approaching Rovaniemi" : next ? `→ ${next[0]}` : "Rovaniemi";
   $("eta").classList.toggle("stopped", disrupted);
   // conductor announcements as we pass the stops
-  for (const [n, t] of STOPS.slice(1, 3))
-    if (p >= t && !journey.announced[n]) {
-      journey.announced[n] = true;
-      announce(`We're passing ${n}. ${n === "Oulu" ? "Snow ahead, Lapland is close." : "Next: the long stretch north."}`);
-    }
+  const passed = STOPS.slice(1, 3).filter(([n, t]) => p >= t && !journey.announced[n]);
+  passed.forEach(([n]) => (journey.announced[n] = true));
+  const last = passed[passed.length - 1];
+  if (last && !disrupted) {
+    const [n] = last;
+    const nextT = (STOPS.find(([, t]) => t > last[1]) || [, 1])[1];
+    announce(`We're passing ${n}. ${n === "Oulu" ? "Snow ahead, Lapland is close." : "Next: the long stretch north."}`, () => shownProgress >= nextT);
+  }
 }
 
 // ---------- loop ----------
@@ -749,7 +770,7 @@ let lastHint = null;
 function tick() {
   const dt = Math.min(clock.getDelta(), 0.05);
   const now = performance.now();
-  const p = journey ? rideProgress(now) : 0;
+  const p = journey ? rideProgress(now, dt) : 0;
   // before boarding the start screen shows the polar night with aurora, like the Arctic Express cover
   world.update(dt, journey ? p : 0.93, keys, !dialog);
   if (journey && !journey.done) {
