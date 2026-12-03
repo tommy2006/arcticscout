@@ -17,6 +17,9 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.15;
 $("scene").appendChild(renderer.domElement);
 const labels = new CSS2DRenderer();
 Object.assign(labels.domElement.style, { position: "absolute", top: "0", pointerEvents: "none" });
@@ -67,6 +70,45 @@ $("sound").onclick = () => {
 };
 
 // ---------- labels & bubbles ----------
+// Name tags only show when you're close to someone (or they're talking), so the
+// carriage isn't covered in floating labels. Objects (food, sauna) only label the one you'd interact with.
+const nameTags = []; // { owner, el, thing }
+function nameTag(owner, html, cls = "npc-label", y = 2.1, thing = false) {
+  const l = attachLabel(owner.mesh, html, cls, y);
+  l.element.classList.add("off");
+  nameTags.push({ owner, el: l.element, thing });
+  return l;
+}
+const tmpV = new THREE.Vector3();
+function updateLabels(near) {
+  const pp = world.player.position;
+  const riding = journey && !journey.done;
+  for (let i = nameTags.length - 1; i >= 0; i--) if (!nameTags[i].owner.mesh.parent) nameTags.splice(i, 1);
+  // people: the one you'd talk to, anyone speaking nearby, and at most the 3 closest within 2.4 m
+  const close = new Set(
+    nameTags
+      .filter((t) => !t.thing)
+      .map((t) => {
+        t.owner.mesh.getWorldPosition(tmpV);
+        return { t, d: Math.hypot(tmpV.x - pp.x, tmpV.z - pp.z) };
+      })
+      .filter((x) => x.d < 2.4 || (x.t.owner.bubble && x.d < 10))
+      .sort((a, b) => a.d - b.d)
+      .slice(0, 3)
+      .map((x) => x.t)
+  );
+  for (const t of nameTags) {
+    const show = riding && (near === t.owner || (!t.thing && close.has(t)));
+    t.el.classList.toggle("off", !show);
+  }
+  // speech bubbles far down the train fade out; questions always stay
+  for (const a of [...Object.values(world.agents), ...Object.values(world.passengers), world.conductor, world.pertti, world.sleeper]) {
+    if (!a.bubble) continue;
+    a.mesh.getWorldPosition(tmpV);
+    const far = Math.hypot(tmpV.x - pp.x, tmpV.z - pp.z) > 10 && !a.bubble.element.classList.contains("question");
+    a.bubble.element.classList.toggle("off", far || !riding);
+  }
+}
 function attachLabel(obj, html, cls = "npc-label", y = 2.1) {
   const div = document.createElement("div");
   div.className = cls;
@@ -85,7 +127,9 @@ function say(actor, text, kind = "") {
   actor.lastLine = text;
 }
 world.attachThingLabels((t) =>
-  t.kind === "extra" ? attachLabel(t.mesh, `${t.name} <small>${t.role}</small>`) : attachLabel(t.mesh, t.name, "npc-label", t.kind === "food" ? 0.55 : 1.2)
+  t.kind === "extra"
+    ? nameTag(t, `${t.name} <small>${t.role}</small>`)
+    : nameTag(t, t.name, "npc-label", t.kind === "food" ? 0.55 : 1.2, true)
 );
 
 // ---------- ticket office ----------
@@ -177,10 +221,15 @@ function board(id, tier, idea) {
   $("report").classList.add("hidden");
   $("hud").classList.remove("hidden");
   $("feed").innerHTML = "";
-  $("ticket-chip").innerHTML = `<b>${config.tiers[tier].label}</b> · ${escapeHtml(idea)}`;
-  world.setupAgents(tier, config.agents, (a) => attachLabel(a.mesh, `${a.name} <small>${a.role}</small>`));
+  $("feed").classList.remove("open");
+  $("ticket-chip").className = `tier-${tier}`;
+  $("ticket-chip").innerHTML = `<b>${config.tiers[tier].label}</b><span title="${escapeHtml(idea)}">${escapeHtml(idea)}</span>`;
+  showHelp(true);
+  clearTimeout(helpTimer);
+  helpTimer = setTimeout(() => showHelp(false), 12000);
+  world.setupAgents(tier, config.agents, (a) => nameTag(a, `${a.name} <small>${a.role}</small>`));
   world.seatPlayer(tier);
-  world.conductor.label ||= attachLabel(world.conductor.mesh, `Konduktööri <small>Conductor</small>`);
+  world.conductor.label ||= nameTag(world.conductor, `Konduktööri <small>Conductor</small>`);
   announce("Hyvää matkaa! Seuraava pysäkki Rovaniemi.", `Welcome aboard the ${config.productName} to Rovaniemi. The ride takes about ${Math.round(config.ride.expected[tier] / 60) || 1} minutes. Your agents are already working, so enjoy the sauna and the restaurant car.`);
   poll();
   scheduleEasterEggs();
@@ -196,7 +245,7 @@ async function poll() {
     journey.progress = j.progress;
     for (const ev of j.events) onEvent(ev);
     if (j.personas?.length && !Object.keys(world.passengers).length)
-      world.setupPassengers(j.personas, (a) => attachLabel(a.mesh, `${a.name} <small>Passenger</small>`));
+      world.setupPassengers(j.personas, (a) => nameTag(a, `${a.name} <small>Passenger</small>`));
     journey.personas = j.personas || journey.personas;
     if (j.question && (!activeQuestion || activeQuestion.id !== j.question.id)) {
       if (dialog || anyoneWalking()) pendingQuestion = j.question;
@@ -234,8 +283,19 @@ function feed(name, text, kind = "") {
   const div = document.createElement("div");
   div.className = `feed-item ${kind}`;
   div.innerHTML = `<b>${escapeHtml(name)}</b> ${escapeHtml(text)}`;
-  $("feed").appendChild(div);
-  while ($("feed").children.length > 8) $("feed").firstChild.remove();
+  const f = $("feed");
+  const atBottom = f.scrollTop + f.clientHeight >= f.scrollHeight - 8;
+  f.appendChild(div);
+  while (f.children.length > 60) f.firstChild.remove();
+  if (atBottom || !f.classList.contains("open")) f.scrollTop = f.scrollHeight;
+}
+function toggleLog(open = !$("feed").classList.contains("open")) {
+  $("feed").classList.toggle("open", open);
+  $("feed").scrollTop = $("feed").scrollHeight;
+}
+let helpTimer = 0;
+function showHelp(on) {
+  $("help").classList.toggle("faded", !on);
 }
 
 // ---------- train disruption (network / API trouble) ----------
@@ -372,6 +432,14 @@ addEventListener("keydown", (e) => {
   if (document.activeElement?.tagName === "INPUT") return;
   const k = e.key.toLowerCase();
   keys.add(k);
+  if (journey && !journey.done && k === "tab") {
+    e.preventDefault();
+    return toggleLog();
+  }
+  if (journey && !journey.done && k === "h") {
+    clearTimeout(helpTimer);
+    return showHelp($("help").classList.contains("faded"));
+  }
   if (k !== "e" || !journey || journey.done) return;
   if (dialog && dialog.mode !== "question") return closeDialog();
   if (dialog) return;
@@ -430,6 +498,7 @@ function rideProgress(now) {
 function arrive() {
   journey.done = true;
   $("hud").classList.add("hidden");
+  updateLabels(null);
   if (dialog) closeDialog();
   speak("Saavumme Rovaniemelle. Tervetuloa Lappiin!", "fi-FI");
   speak("We are arriving at Rovaniemi. Welcome to Lapland. Your report is ready.", "en-GB");
@@ -477,6 +546,7 @@ function arrive() {
 
 function resetToOffice() {
   journey = null;
+  updateLabels(null);
   speechSynthesis?.cancel();
   $("report").classList.add("hidden");
   $("hud").classList.add("hidden");
@@ -502,15 +572,17 @@ function railPoint(t) {
 }
 $("stops").innerHTML =
   STOPS.map(([n, t]) => { const p = railPoint(t); return `<circle cx="${p.x}" cy="${p.y}" r="2.6"/><text x="${p.x + 6}" y="${p.y + 3}">${n}</text>`; }).join("") +
-  `<line id="arctic-circle" x1="20" x2="128" y1="74" y2="74"/><text x="84" y="70" style="fill:#7dd3fc;font-size:7px">Arctic Circle</text>`;
+  `<line id="arctic-circle" x1="20" x2="128" y1="74" y2="74"/><text x="78" y="70" class="ac-label">Arctic Circle</text>`;
 function updateMap(p) {
   const pt = railPoint(p);
   $("train-dot").setAttribute("cx", pt.x);
   $("train-dot").setAttribute("cy", pt.y);
   $("rail-done").setAttribute("points", [...railPts.slice(0, pt.i + 1), [pt.x, pt.y]].map((q) => q.join(",")).join(" "));
   $("pct").textContent = `${Math.round(p * 100)}%`;
+  $("progress-fill").style.width = `${(p * 100).toFixed(1)}%`;
   const next = STOPS.find(([, t]) => t > p + 0.001);
-  $("eta").textContent = disrupted ? "Stopped" : p >= 1 ? "Arrived" : p > 0.95 && !journey?.researchDone ? "Approaching Rovaniemi" : next ? `→ ${next[0]}` : "Rovaniemi";
+  $("eta").textContent = disrupted ? "Stopped" : p >= 1 ? "Arrived" : p > 0.95 && !journey?.researchDone ? "Approaching Rovaniemi" : next ? next[0] : "Rovaniemi";
+  $("eta").classList.toggle("stopped", disrupted);
   // conductor announcements as we pass the stops
   for (const [n, t] of STOPS.slice(1, 3))
     if (p >= t && !journey.announced[n]) {
@@ -521,6 +593,7 @@ function updateMap(p) {
 
 // ---------- loop ----------
 const clock = new THREE.Clock();
+let lastHint = null;
 function tick() {
   const dt = Math.min(clock.getDelta(), 0.05);
   const now = performance.now();
@@ -530,7 +603,13 @@ function tick() {
     updateMap(p);
     const near = world.nearestInteractable();
     $("hint").classList.toggle("hidden", !near || Boolean(dialog));
-    if (near) $("hint").textContent = `E · ${near.kind === "food" || near.kind === "thing" ? "look at" : near.kind === "loyly" ? "throw löyly on the" : "talk to"} ${near.name}`;
+    if (near && near !== lastHint) {
+      lastHint = near;
+      const verb = near.kind === "food" || near.kind === "thing" ? "Look at" : near.kind === "loyly" ? "Throw löyly on the" : "Talk to";
+      $("hint").innerHTML = `<kbd>E</kbd> ${verb} <b>${escapeHtml(near.name)}</b>`;
+    }
+    if (!near) lastHint = null;
+    updateLabels(near);
     if (p >= 1 && journey.researchDone) arrive();
   }
   world.followCamera(camera, dt, Boolean(journey));

@@ -5,6 +5,11 @@ const L = 16; // carriage length
 const W = 3.6; // carriage width
 const GAP = 0.7;
 const carX = (i) => i * (L + GAP);
+// Heights: carriage floor top is y = 0. Rails sit below the bogies on a gravel embankment.
+const GROUND_Y = -2.2;
+const RAIL_TOP = -1.47;
+const GAUGE = 1.524; // Finnish broad gauge
+const SIDING_Z = -8.5; // the second track, visible through the windows
 const CARS = { "-1": ["Sauna · Avanto", "#7c4a1e"], 0: ["Eco", "#2f9e44"], 1: ["Extra · Extra Plus", "#c9a227"], 2: ["Ravintolavaunu", "#b45309"] };
 
 const mat = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.8, ...extra });
@@ -33,6 +38,16 @@ export function buildWorld(scene) {
   const greenM = mat(0x2f9e44);
   const floorM = { "-1": mat(0x8b5a2b), 0: mat(0x5b6472), 1: mat(0x3b3f4a), 2: mat(0x6b4f3a) };
   const seatM = { eco: mat(0x2d6a8f), extra: mat(0x3f3f46), plus: mat(0x7a5c12) };
+  const glassM = new THREE.MeshStandardMaterial({ color: 0xa9d4f0, transparent: true, opacity: 0.16, roughness: 0.05, metalness: 0.2, depthWrite: false });
+  const paneG = new THREE.BoxGeometry(1.64, 1.27, 0.02);
+  const sillM = mat(0xcbd5e1, { roughness: 0.5 });
+  const rackM = mat(0x9ca3af, { metalness: 0.6, roughness: 0.35 });
+  const lightStripM = new THREE.MeshStandardMaterial({ color: 0xfff3dc, emissive: 0xffe2b0, emissiveIntensity: 0.4 });
+  const underM = mat(0x23262c, { roughness: 0.9 });
+  const bogieM = mat(0x18191d, { roughness: 0.7, metalness: 0.3 });
+  const wheelM = mat(0x55595f, { metalness: 0.75, roughness: 0.4 });
+  const wheelG = new THREE.CylinderGeometry(0.42, 0.42, 0.11, 22).rotateX(Math.PI / 2);
+  const axleG = new THREE.CylinderGeometry(0.06, 0.06, GAUGE + 0.1, 8).rotateX(Math.PI / 2);
   const seats = []; // { x, z, car, kind, taken }
 
   for (const i of [-1, 0, 1, 2]) {
@@ -74,6 +89,44 @@ export function buildWorld(scene) {
     lamp.position.set(0, 2.6, 0);
     g.add(lamp);
     cabinLights.push(lamp);
+    // windows: tinted glass between the pillars, a sill and a light strip along the far wall
+    for (let x = -L / 2 + 1; x < L / 2; x += 2) {
+      const pane = new THREE.Mesh(paneG, glassM);
+      pane.position.set(x, 1.59, -W / 2);
+      g.add(pane);
+    }
+    const sill = box(L, 0.04, 0.24, sillM);
+    sill.position.set(0, 0.97, -W / 2 + 0.1);
+    const strip = new THREE.Mesh(new THREE.BoxGeometry(L - 1.2, 0.05, 0.12), lightStripM);
+    strip.position.set(0, 2.5, -W / 2 + 0.14);
+    g.add(sill, strip);
+    if (i === 0 || i === 1) {
+      const rack = box(L - 1.2, 0.03, 0.34, rackM);
+      rack.position.set(0, 2.18, -W / 2 + 0.24);
+      const carpet = box(L - 0.4, 0.012, 0.72, i === 1 ? mat(0x4a3a2a) : mat(0x3d4654));
+      carpet.position.set(0, 0.006, 0);
+      g.add(rack, carpet);
+    }
+    // underframe and two bogies with wheelsets
+    const skirt = box(L - 0.5, 0.55, W - 0.25, underM);
+    skirt.position.y = -0.475;
+    g.add(skirt);
+    for (const bx of [-L / 2 + 2.7, L / 2 - 2.7]) {
+      const frame = box(2.8, 0.26, 1.95, bogieM);
+      frame.position.set(bx, -0.88, 0);
+      g.add(frame);
+      for (const wx of [-0.95, 0.95]) {
+        const axle = new THREE.Mesh(axleG, wheelM);
+        axle.position.set(bx + wx, -1.05, 0);
+        g.add(axle);
+        for (const wz of [-GAUGE / 2, GAUGE / 2]) {
+          const wheel = new THREE.Mesh(wheelG, wheelM);
+          wheel.position.set(bx + wx, -1.05, wz);
+          wheel.castShadow = true;
+          g.add(wheel);
+        }
+      }
+    }
     const sign = makeSign(...CARS[i]);
     sign.position.set(0, 2.95, -W / 2);
     g.add(sign);
@@ -92,6 +145,28 @@ export function buildWorld(scene) {
           g.add(table);
         }
     }
+  }
+
+  // ---------- gangways: rubber bellows and a floor plate between the carriages ----------
+  const bellowsM = mat(0x1c1d21, { roughness: 0.95 });
+  const ribM = mat(0x2b2d33);
+  for (const i of [-1, 0, 1]) {
+    const gx = carX(i) + L / 2 + GAP / 2;
+    for (const sz of [-1, 1]) {
+      const side = box(GAP + 0.24, 2.3, 0.06, bellowsM);
+      side.position.set(gx, 1.15, sz * 0.62);
+      train.add(side);
+      for (let r = 0; r < 3; r++) {
+        const rib = box(0.04, 2.3, 0.1, ribM);
+        rib.position.set(gx - GAP / 2 + 0.12 + (r * (GAP - 0.24)) / 2, 1.15, sz * 0.62);
+        train.add(rib);
+      }
+    }
+    const roof = box(GAP + 0.24, 0.06, 1.3, bellowsM);
+    roof.position.set(gx, 2.3, 0);
+    const plate = box(GAP + 0.24, 0.04, 1.24, mat(0x6b7280, { metalness: 0.6, roughness: 0.4 }));
+    plate.position.set(gx, -0.02, 0);
+    train.add(roof, plate);
   }
 
   // ---------- restaurant car ----------
@@ -271,14 +346,79 @@ export function buildWorld(scene) {
   const perttiSeat = seats.find((s) => s.taken && s.car === 1);
 
   // ---------- scenery ----------
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(600, 300), mat(0x4d7c3a, { roughness: 1 }));
+  // Grass: neutral noise tinted by the material colour, scrolled with the train's speed.
+  const grassTex = noiseTexture(1400, 2.2, 6);
+  grassTex.repeat.set(600 / 6, 300 / 6);
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(600, 300), mat(0x4d7c3a, { roughness: 1, map: grassTex }));
   ground.rotation.x = -Math.PI / 2;
-  ground.position.set(20, -0.6, 0);
+  ground.position.set(20, GROUND_Y, 0);
   ground.receiveShadow = true;
   scene.add(ground);
-  const ballast = box(400, 0.3, 4.4, mat(0x57534e));
-  ballast.position.set(20, -0.45, 0);
-  scene.add(ballast);
+
+  // Track: gravel embankment, wooden sleepers, steel rails. The world moves, the train stays,
+  // so each track group slides back and wraps every 4.8 m (8 sleepers, 2 gravel tiles).
+  const SLEEPER_GAP = 0.6;
+  const TRACK_LEN = 280;
+  const WRAP = 4.8;
+  const ballastM = mat(0x8a857c, { map: noiseTexture(2600, 3, 2.4), roughness: 1 });
+  const sleeperM = mat(0x5a4636, { roughness: 0.95 });
+  const railM = mat(0x7d828a, { metalness: 0.85, roughness: 0.35 });
+  const railHeadM = mat(0xc9ced6, { metalness: 0.9, roughness: 0.2 });
+  const tracks = [];
+  for (const tz of [0, SIDING_Z]) {
+    const g = new THREE.Group();
+    g.position.z = tz;
+    const shape = new THREE.Shape([
+      new THREE.Vector2(-2.8, GROUND_Y), new THREE.Vector2(2.8, GROUND_Y),
+      new THREE.Vector2(1.7, RAIL_TOP - 0.27), new THREE.Vector2(-1.7, RAIL_TOP - 0.27),
+    ]);
+    const bedG = new THREE.ExtrudeGeometry(shape, { depth: TRACK_LEN, bevelEnabled: false }).rotateY(Math.PI / 2).translate(-TRACK_LEN / 2 + 20, 0, 0);
+    const bed = new THREE.Mesh(bedG, ballastM);
+    bed.receiveShadow = true;
+    g.add(bed);
+    const n = Math.floor(TRACK_LEN / SLEEPER_GAP);
+    const sleepers = new THREE.InstancedMesh(new THREE.BoxGeometry(0.24, 0.16, 2.6), sleeperM, n);
+    const m4 = new THREE.Matrix4();
+    for (let k = 0; k < n; k++) sleepers.setMatrixAt(k, m4.makeTranslation(-TRACK_LEN / 2 + 20 + k * SLEEPER_GAP, RAIL_TOP - 0.2, 0));
+    sleepers.receiveShadow = true;
+    g.add(sleepers);
+    for (const rz of [-GAUGE / 2, GAUGE / 2]) {
+      const web = box(TRACK_LEN, 0.12, 0.07, railM);
+      web.position.set(20, RAIL_TOP - 0.075, rz);
+      const head = box(TRACK_LEN, 0.03, 0.075, railHeadM);
+      head.position.set(20, RAIL_TOP - 0.015, rz);
+      g.add(web, head);
+    }
+    scene.add(g);
+    tracks.push(g);
+  }
+  let trackDist = 0;
+
+  // Catenary: masts between the two tracks with arms reaching over both, and the contact wires.
+  const mastM = mat(0x8b9097, { metalness: 0.5, roughness: 0.5 });
+  const masts = [];
+  const MAST_Z = SIDING_Z / 2;
+  const WIRE_Y = 4.1;
+  for (let k = 0; k < 9; k++) {
+    const m = new THREE.Group();
+    const pole = box(0.22, WIRE_Y + 0.7 - GROUND_Y, 0.22, mastM);
+    pole.position.y = (WIRE_Y + 0.7 + GROUND_Y) / 2;
+    const arm = box(0.07, 0.07, Math.abs(SIDING_Z) + 1.2, mastM);
+    arm.position.y = WIRE_Y + 0.45;
+    m.add(pole, arm);
+    for (const dz of [-MAST_Z, SIDING_Z - MAST_Z]) {
+      const hanger = box(0.03, 0.45, 0.03, mastM);
+      hanger.position.set(0, WIRE_Y + 0.22, dz);
+      m.add(hanger);
+    }
+    m.position.set(-110 + k * 30, 0, MAST_Z);
+    scene.add(m);
+    masts.push(m);
+  }
+  const wireM = new THREE.LineBasicMaterial({ color: 0x2b2f36, transparent: true, opacity: 0.7 });
+  for (const wz of [0, SIDING_Z])
+    for (const dy of [0, 0.45])
+      scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-120, WIRE_Y + dy, wz), new THREE.Vector3(160, WIRE_Y + dy, wz)]), wireM));
 
   const trees = [];
   const trunkG = new THREE.CylinderGeometry(0.12, 0.16, 1, 6);
@@ -302,24 +442,17 @@ export function buildWorld(scene) {
     cap.position.y = 3.0;
     t.add(trunk, crown, cap);
     t.scale.setScalar(0.7 + Math.random() * 1.1);
-    t.position.set(-100 + Math.random() * 220, -0.6, side * (5 + Math.random() * 45));
+    t.position.set(-100 + Math.random() * 220, GROUND_Y, side > 0 ? 8.5 + Math.random() * 42 : SIDING_Z - 4 - Math.random() * 40);
     t.userData = { cap, birch };
     scene.add(t);
     trees.push(t);
-  }
-  const poles = [];
-  for (let i = 0; i < 16; i++) {
-    const p = box(0.15, 4, 0.15, mat(0x71717a));
-    p.position.set(-100 + i * 14, 1.4, -3.1);
-    scene.add(p);
-    poles.push(p);
   }
   const snowN = 1800;
   const snowG = new THREE.BufferGeometry();
   const snowPos = new Float32Array(snowN * 3);
   for (let i = 0; i < snowN; i++) {
     snowPos[i * 3] = -60 + Math.random() * 140;
-    snowPos[i * 3 + 1] = Math.random() * 20;
+    snowPos[i * 3 + 1] = GROUND_Y + Math.random() * 22;
     snowPos[i * 3 + 2] = -40 + Math.random() * 80;
   }
   snowG.setAttribute("position", new THREE.BufferAttribute(snowPos, 3));
@@ -371,6 +504,9 @@ export function buildWorld(scene) {
     hemi.intensity = 1.1 * (1 - night * 0.75);
     hemi.color = lerpColor(0xffffff, 0x8fa8ff, night);
     for (const l of cabinLights) l.intensity = 2 + night * 18;
+    lightStripM.emissiveIntensity = 0.4 + night * 2;
+    ballastM.color = lerpColor(0x8a857c, 0xdfe5ea, (snow - 0.4) / 0.6);
+    sleeperM.color = lerpColor(0x5a4636, 0x8d8a88, (snow - 0.5) / 0.5);
     snowM.opacity = snow * 0.9;
     for (const a of auroras) {
       a.material.opacity = night * 0.35;
@@ -387,12 +523,15 @@ export function buildWorld(scene) {
       t.userData.cap.visible = snow > 0.25 && !t.userData.birch;
       t.userData.cap.scale.setScalar(0.3 + snow);
     }
-    for (const p of poles) { p.position.x -= speed * dt; if (p.position.x < -100) p.position.x += 224; }
+    trackDist += speed * dt;
+    grassTex.offset.x = (trackDist / 6) % 1;
+    for (const t of tracks) t.position.x = -(trackDist % WRAP);
+    for (const m of masts) { m.position.x -= speed * dt; if (m.position.x < -110) m.position.x += 270; }
     const sp = snowG.attributes.position.array;
     for (let i = 0; i < snowN; i++) {
       sp[i * 3] -= (speed * 0.5 + 0.5) * dt;
       sp[i * 3 + 1] -= 2.2 * dt;
-      if (sp[i * 3 + 1] < 0) sp[i * 3 + 1] = 20;
+      if (sp[i * 3 + 1] < GROUND_Y) sp[i * 3 + 1] = 20;
       if (sp[i * 3] < -60) sp[i * 3] += 140;
     }
     snowG.attributes.position.needsUpdate = true;
@@ -495,6 +634,7 @@ export function buildWorld(scene) {
 }
 
 // ---------- helpers ----------
+const headrestM = mat(0xeef2f7);
 function addSeat(g, x, z, m, width, car, kind = "", flip = false) {
   const s = new THREE.Group();
   const base = box(0.6, 0.45, width, m);
@@ -502,6 +642,11 @@ function addSeat(g, x, z, m, width, car, kind = "", flip = false) {
   const back = box(0.14, 0.75, width, m);
   back.position.set(flip ? 0.3 : -0.3, 0.95, 0);
   s.add(base, back);
+  if (kind) {
+    const head = box(0.17, 0.2, width * 0.8, headrestM);
+    head.position.set(flip ? 0.3 : -0.3, 1.3, 0);
+    s.add(head);
+  }
   s.position.set(x, 0, z);
   g.add(s);
   return { x, z, car, kind, taken: false };
@@ -587,4 +732,27 @@ function buildFoods(rest) {
     rest.add(m);
     return { name: d.name, info: d.info, kind: "food", role: "Ravintolavaunu", mesh: m };
   });
+}
+
+// Light grey speckle noise; the material colour tints it (gravel, grass, snow). `tile` is metres per repeat.
+function noiseTexture(spots, maxR, tile) {
+  const c = document.createElement("canvas");
+  c.width = c.height = 256;
+  const x = c.getContext("2d");
+  x.fillStyle = "#d9d9d9";
+  x.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < spots; i++) {
+    const v = 150 + Math.random() * 105;
+    x.fillStyle = `rgb(${v},${v},${v})`;
+    const r = 0.8 + Math.random() * maxR;
+    x.beginPath();
+    x.ellipse(Math.random() * 256, Math.random() * 256, r, r * (0.6 + Math.random() * 0.5), Math.random() * 3, 0, Math.PI * 2);
+    x.fill();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(1 / tile, 1 / tile);
+  t.anisotropy = 4;
+  return t;
 }

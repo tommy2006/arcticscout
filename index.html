@@ -11,22 +11,40 @@
 
     <!-- HUD during the ride -->
     <div id="hud" class="hidden">
-      <div id="ticket-chip"></div>
-      <div id="minimap">
-        <svg viewBox="0 0 140 230" aria-label="Route map Helsinki to Rovaniemi">
-          <path id="fi-shape" d="M38 222 L70 228 L104 214 L118 196 L112 168 L122 140 L116 112 L124 86 L112 58 L100 40 L106 18 L92 6 L80 16 L72 40 L60 58 L48 70 L52 92 L40 112 L30 136 L22 160 L26 186 L20 206 Z" />
-          <polyline id="rail" points="66,214 52,178 50,150 62,112 70,84 72,60" />
-          <polyline id="rail-done" points="66,214" />
-          <g id="stops"></g>
-          <circle id="train-dot" r="5" cx="66" cy="214" />
-        </svg>
-        <div id="map-meta"><span id="pct">0%</span><span id="eta">Helsinki</span></div>
+      <div id="journey-card" class="glass">
+        <div class="jc-top">
+          <div id="ticket-chip"></div>
+          <button id="sound" class="icon-btn" title="Conductor voice on/off">🔊</button>
+        </div>
+        <div class="jc-body">
+          <div id="minimap">
+            <svg viewBox="0 0 140 230" aria-label="Route map Helsinki to Rovaniemi">
+              <path id="fi-shape" d="M38 222 L70 228 L104 214 L118 196 L112 168 L122 140 L116 112 L124 86 L112 58 L100 40 L106 18 L92 6 L80 16 L72 40 L60 58 L48 70 L52 92 L40 112 L30 136 L22 160 L26 186 L20 206 Z" />
+              <polyline id="rail" points="66,214 52,178 50,150 62,112 70,84 72,60" />
+              <polyline id="rail-done" points="66,214" />
+              <g id="stops"></g>
+              <circle id="train-dot" r="5" cx="66" cy="214" />
+            </svg>
+          </div>
+          <div class="jc-info">
+            <span class="jc-label">Next stop</span>
+            <span id="eta">Tampere</span>
+            <span class="jc-label">Journey</span>
+            <span id="pct">0%</span>
+            <div class="jc-bar"><i id="progress-fill"></i></div>
+          </div>
+        </div>
       </div>
-      <button id="sound" title="Conductor voice on/off">🔊</button>
-      <div id="disruption" class="hidden"><b>⚠ LIIKENNEHÄIRIÖ · TRAFFIC DISRUPTION</b><span id="disruption-text"></span></div>
-      <div id="feed"></div>
+      <div id="disruption" class="hidden"><b>LIIKENNEHÄIRIÖ · TRAFFIC DISRUPTION</b><span id="disruption-text"></span></div>
+      <div id="feed" title="Tab: show the full log"></div>
       <div id="hint" class="hidden"></div>
-      <div id="help">WASD / arrows to walk · E to talk · walk right (→) to the restaurant car</div>
+      <div id="help" class="glass">
+        <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk</span>
+        <span><kbd>E</kbd> interact</span>
+        <span><kbd>Tab</kbd> agent log</span>
+        <span>← sauna · restaurant →</span>
+        <span class="muted"><kbd>H</kbd> hide</span>
+      </div>
     </div>
 
     <!-- Ticket office -->
