@@ -26,22 +26,46 @@ export async function generate(job) {
   job.personas = list.map((p, i) => ({ id: `p${i}`, ...p, interest: null, wouldPay: null, history: [] }));
 }
 
+// Buyer questions the passengers work through when Claude isn't available. Each reply reacts
+// to what you said, then asks the next clarifying question about the idea.
+const QUESTION_BANK = [
+  (idea) => `Who exactly is ${idea} for? Describe the first ten customers.`,
+  () => "What problem does it solve that people are paying for today?",
+  () => "What are they using instead right now, and why would they switch?",
+  () => "How long until I see a result after signing up?",
+  () => "Is it a monthly subscription or a one-off? What's in the cheapest plan?",
+  () => "What happens to my data? Where is it stored?",
+  () => "Does it work with the tools I already use?",
+  () => "Who's building it, and why are you the right team?",
+];
+const REACTIONS = {
+  price: ["Hmm, that price could work for me.", "That's a bit steep for me, honestly.", "Cheaper than I expected."],
+  short: ["Okay… tell me more.", "I'm not sure I follow yet.", "Go on."],
+  long: ["That's clearer, thanks.", "Interesting, I hadn't thought of that.", "Right, that makes sense."],
+};
+
 export async function chat(job, persona, message) {
   persona.history.push({ from: "founder", text: message });
+  persona.asked ||= [persona.opener];
   if (!llm.enabled()) {
-    const reply = message.match(/\d/) ? "Hmm, that price could work for me. Send me a link when it's live." : "Okay… I'd need to see it working before I pay anything.";
-    persona.interest = message.match(/\d/) ? 65 : 40;
+    const kind = /\d/.test(message) ? "price" : message.length < 25 ? "short" : "long";
+    const reaction = REACTIONS[kind][persona.history.length % 3];
+    const next = QUESTION_BANK[(persona.asked.length - 1 + Number(persona.id.slice(1)) * 2) % QUESTION_BANK.length](job.idea);
+    persona.asked.push(next);
+    persona.interest = Math.min(90, (persona.interest ?? 30) + (kind === "long" ? 12 : kind === "price" ? 8 : 2));
+    const reply = `${reaction} ${next}`;
     persona.history.push({ from: persona.name, text: reply });
-    return { reply, interest: persona.interest, wouldPay: null };
+    return { reply, question: next, interest: persona.interest, wouldPay: null };
   }
   const { data } = await llm.askJson(
     "eco",
-    `You are ${persona.name}, ${persona.who}, chatting with a founder on a train to Lapland. Stay in character, be honest like a real buyer (not a cheerleader), and reply in max 2 short sentences. Reply only with JSON.`,
-    `The founder's product: "${job.idea}".\nConversation so far:\n${persona.history.map((h) => `${h.from}: ${h.text}`).join("\n")}\n\nReply to the founder. Then rate how likely you are to buy (0-100) and the most you'd pay per month in EUR (null if you wouldn't). JSON: {"reply":"","interest":0,"wouldPay":null}`,
+    `You are ${persona.name}, ${persona.who}, chatting with a founder on a train to Lapland. Stay in character and be honest like a real buyer (not a cheerleader). Every reply: one short reaction to what the founder just said, then exactly ONE new clarifying question about their idea that helps them think it through (who it's for, the problem, alternatives, pricing, setup, data, integrations, the team). Never repeat a question already asked. Max 2 short sentences in total. Reply only with JSON.`,
+    `The founder's product: "${job.idea}".\nQuestions you already asked: ${JSON.stringify(persona.asked)}\nConversation so far:\n${persona.history.map((h) => `${h.from}: ${h.text}`).join("\n")}\n\nReply to the founder. Then rate how likely you are to buy (0-100) and the most you'd pay per month in EUR (null if you wouldn't). JSON: {"reply":"reaction + new question","question":"just the new question","interest":0,"wouldPay":null}`,
     1200
   );
+  if (data.question) persona.asked.push(data.question);
   persona.interest = Math.max(0, Math.min(100, Number(data.interest) || 0));
   persona.wouldPay = data.wouldPay ?? null;
   persona.history.push({ from: persona.name, text: data.reply });
-  return { reply: data.reply, interest: persona.interest, wouldPay: persona.wouldPay };
+  return { reply: data.reply, question: data.question, interest: persona.interest, wouldPay: persona.wouldPay };
 }

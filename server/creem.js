@@ -42,7 +42,8 @@ export function createProduct(p) {
 
 export function verifyWebhook(rawBody, signature) {
   const secret = process.env.CREEM_WEBHOOK_SECRET;
-  if (!secret) return true; // local dev without a secret
+  // No secret configured: don't trust webhooks at all (payments are still confirmed by looking up the checkout)
+  if (!secret) return false;
   if (!signature) return false;
   const expected = crypto.createHmac("sha256", secret).update(rawBody).digest("hex");
   try {

@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { buildHelsinkiStation, buildKaamosLodge } from "./venues.js";
+import { buildSanta } from "./santa.js";
 
 // Train layout along +x: car -1 = sauna + ice bath, 0 = Eco, 1 = Extra / Extra Plus, 2 = restaurant.
 const L = 16; // carriage length
@@ -500,6 +501,7 @@ export function buildWorld(scene) {
   const helsinki = buildHelsinkiStation({ xMin: hcx - 11.5, xMax: hcx + 11.5, zBack: PLAT_Z0 + 0.3, zFront: PLAT_Z1 - 3, gates: GATES, gateLabels: ["RAIDE 9 · ECO", "RAIDE 9 · EXTRA"] });
   helsinki.root.position.y = 0.012; // sit just above the platform slab (no z-fighting)
   scene.add(helsinki.root);
+  const santa = buildSanta(scene); // easter egg at Rovaniemi
   const LODGE_X0 = carX(2) + L / 2 + 2;
   const lodge = buildKaamosLodge({ xStart: LODGE_X0, xEnd: LODGE_X0 + 40, zMin: 3, zMax: 17 });
   lodge.root.position.y = 0.015;
@@ -882,7 +884,9 @@ export function buildWorld(scene) {
   const extras = [];
   const sleeper = makeActor("Seppo", "Night-train sleeper", 0x64748b, scene);
   seatAt(sleeper, takeSeat(0, -1.35, 3));
-  sleeper.mesh.rotation.z = 0.35;
+  // Seppo dozes with his head against the window (leaning sideways along the row went through the seat backs)
+  sleeper.mesh.position.x += 0.06; // clear of his own backrest
+  sleeper.mesh.rotation.x = -0.3;
   sleeper.kind = "extra";
   sleeper.idle = "Zzz… mmh… is this Oulu already? …zzz";
   const pertti = makeActor("Pertti", "Grumpy regular", 0x7f1d1d, scene);
@@ -1129,7 +1133,7 @@ export function buildWorld(scene) {
 
   // ---------- interaction ----------
   function nearestInteractable() {
-    const cands = [...Object.values(agents), ...Object.values(passengers), conductor, ...extras, ...things, ...(mailRow.visible ? mailboxes : []), ...(helsinki.root.visible ? helsinki.things : []), ...(lodge.root.visible ? lodge.things : [])];
+    const cands = [...Object.values(agents), ...Object.values(passengers), conductor, ...extras, ...things, ...(mailRow.visible ? mailboxes : []), ...(helsinki.root.visible ? helsinki.things : []), ...(lodge.root.visible ? lodge.things : []), ...(santa.isUp() ? [santa.actor] : [])];
     let best = null;
     let bestD = 1.7;
     for (const c of cands) {
@@ -1186,6 +1190,7 @@ export function buildWorld(scene) {
     mailRow.visible = name === "rovaniemi";
     helsinki.root.visible = name === "helsinki";
     lodge.root.visible = name === "rovaniemi";
+    if (name === "helsinki") santa.reset();
   }
   function wear(id) {
     if (gear.has(id)) return false;
@@ -1215,6 +1220,7 @@ export function buildWorld(scene) {
   const maxX = carX(2) + L / 2 - 0.5;
   function update(dt, progress, keys, canMove) {
     if (helsinki.root.visible) helsinki.update(player);
+    santa.update(dt, time);
     // keep background scenery trees out of the station square and the lodge grounds while stopped there
     const clearX = stationName === "helsinki" ? [hcx - 30, hcx + 30] : stationName === "rovaniemi" ? [34, 100] : null;
     time += dt;
@@ -1320,7 +1326,7 @@ export function buildWorld(scene) {
     // Tiina drifts between the till and the coffee machine
     server.mesh.position.z = 0.25 + Math.sin(time * 0.35) * 0.5;
     walkAnim(server.mesh, time * 0.5);
-    sleeper.mesh.rotation.z = 0.35 + Math.sin(time * 1.2) * 0.04;
+    sleeper.mesh.rotation.x = -0.3 + Math.sin(time * 1.2) * 0.03; // breathing
     if (!conductor.target) {
       conductor.mesh.position.x += conductorDir * 1.2 * dt;
       conductor.mesh.position.z = 0;
@@ -1400,6 +1406,11 @@ export function buildWorld(scene) {
     isAboard: () => insideOk(player.position.x, player.position.z),
     // 0 = warm, 1 = freezing. Only outside in Rovaniemi; each piece of gear halves it.
     coldness: () => (stationName === "rovaniemi" && isOutside() ? (2 - gear.size) / 2 : 0),
+    // Santa tumbles off his sleigh onto the platform beside you as the train pulls in
+    santaFall(cb) {
+      const x = THREE.MathUtils.clamp(player.position.x + 5, carX(-1), carX(2) + L / 2);
+      santa.start(x, PLAT_Z0 + 2.2, cb);
+    },
     // where the player is, for hints: square, hall, platform, train, lodge
     area() {
       const { x, z } = player.position;
