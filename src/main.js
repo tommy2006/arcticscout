@@ -195,17 +195,17 @@ async function initOffice() {
   const modelName = (id) => (id.split("-")[1] || id).replace(/^./, (c) => c.toUpperCase());
   const card = (key, perk, cta) => `
     <div class="ticket ${key}">
-      ${key === "plus" ? '<span class="badge">✦ Most popular</span>' : ""}
+      ${key === "plus" ? '<span class="badge">Most popular</span>' : ""}
       <div class="t-head"><span class="cls">${t[key].label}</span><span class="price">${t[key].priceEur ? "€" + t[key].priceEur : "Free"}</span></div>
       <p class="perk">${perk}</p>
-      <span class="model">${modelName(config.models[key])}</span>
+      <span class="model">Claude ${modelName(config.models[key])}</span>
       <button data-tier="${key}">${cta}</button>
       ${key !== "eco" && config.judgePass ? `<button class="judge" data-tier="${key}" data-judge="1">Judge pass</button>` : ""}
     </div>`;
   $("tickets").innerHTML =
-    card("eco", `Quick scan · top ${t.eco.competitors} competitors`, "Board free") +
-    card("comfort", `Deep research · ${t.comfort.competitors} competitors with pricing`, "Buy ticket") +
-    card("plus", "Everything + pricing history, strategy and a CREEM launch", "Buy ticket");
+    card("eco", `A quick scan of your top ${t.eco.competitors} competitors.`, "Board free") +
+    card("comfort", `Deep research on ${t.comfort.competitors} competitors, pricing pages included.`, "Buy ticket") +
+    card("plus", "Everything above, plus pricing history, strategy and a CREEM launch.", "Buy ticket");
   $("tickets").addEventListener("click", (e) => {
     const b = e.target.closest("button[data-tier]");
     if (b) buy(b.dataset.tier, Boolean(b.dataset.judge), b);
@@ -437,7 +437,7 @@ async function sendChat(text) {
   try {
     const r = await api(`/api/journeys/${journey.id}/chat`, { method: "POST", body: JSON.stringify({ personaId: a.key, message: text }) });
     $("dialog-text").innerHTML += `<br><b>${escapeHtml(a.name)}:</b> ${escapeHtml(r.reply)}`;
-    $("dialog-meter").innerHTML = `Would buy: <b>${r.interest}%</b>${r.wouldPay ? ` · would pay up to <b>€${escapeHtml(r.wouldPay)}</b>/mo` : ""}`;
+    $("dialog-meter").innerHTML = `Would buy: <b>${r.interest}%</b>${r.wouldPay ? `, would pay up to <b>€${escapeHtml(r.wouldPay)}</b>/mo` : ""}`;
     $("dialog-meter").classList.remove("hidden");
     say(a, r.reply);
     const p = journey.personas.find((x) => x.id === a.key);
@@ -670,15 +670,35 @@ function railPoint(t) {
     d -= segLens[i];
   }
 }
+// One dot per stop (filled once passed) and a single label for the stop you're heading to,
+// kept inside the map: it flips to the left of the dot in the map's right half.
 $("stops").innerHTML =
-  STOPS.map(([n, t]) => { const p = railPoint(t); return `<circle cx="${p.x}" cy="${p.y}" r="2.6"/><text x="${p.x + 6}" y="${p.y + (n === "Rovaniemi" ? 11 : 3)}">${n}</text>`; }).join("") + // Rovaniemi sits just under the Arctic Circle, so its label goes below the dot
-  `<line id="arctic-circle" x1="38.8" x2="90.3" y1="80.7" y2="80.7"/><text x="62" y="78" class="ac-label">Arctic Circle</text>`;
+  STOPS.map(([n, t], k) => { const p = railPoint(t); return `<circle data-stop="${k}" cx="${p.x}" cy="${p.y}" r="3"/>`; }).join("") +
+  `<line id="arctic-circle" x1="38.8" x2="90.3" y1="80.7" y2="80.7"/><text id="stop-label"></text>`;
+function updateStops(p) {
+  const nextIdx = STOPS.findIndex(([, t]) => t > p + 0.001);
+  const labelIdx = nextIdx < 0 ? STOPS.length - 1 : nextIdx;
+  document.querySelectorAll("#stops circle").forEach((c, k) => c.classList.toggle("passed", STOPS[k][1] <= p + 0.001));
+  const pt = railPoint(STOPS[labelIdx][1]);
+  const label = $("stop-label");
+  if (label.textContent !== STOPS[labelIdx][0]) {
+    label.textContent = STOPS[labelIdx][0];
+    // measure it and pick the first spot that stays inside the 140-wide map: right of the dot, left, or centred above
+    const w = label.getComputedTextLength();
+    const side = pt.x + 6 + w <= 136 ? "right" : pt.x - 6 - w >= 4 ? "left" : "above";
+    label.setAttribute("x", side === "right" ? pt.x + 6 : side === "left" ? pt.x - 6 : Math.min(136 - w / 2, Math.max(4 + w / 2, pt.x)));
+    label.setAttribute("text-anchor", side === "right" ? "start" : side === "left" ? "end" : "middle");
+    label.dataset.side = side;
+  }
+  label.setAttribute("y", label.dataset.side === "above" ? pt.y - 8 : pt.y + 5);
+}
 function updateMap(p) {
   const pt = railPoint(p);
   $("train-dot").setAttribute("cx", pt.x);
   $("train-dot").setAttribute("cy", pt.y);
   $("rail-done").setAttribute("points", [...railPts.slice(0, pt.i + 1), [pt.x, pt.y]].map((q) => q.join(",")).join(" "));
   $("pct").textContent = `${Math.round(p * 100)}%`;
+  updateStops(p);
   $("progress-fill").style.width = `${(p * 100).toFixed(1)}%`;
   const next = STOPS.find(([, t]) => t > p + 0.001);
   $("eta").textContent = disrupted ? "Stopped" : p >= 1 ? "Arrived" : p > 0.95 && !journey?.researchDone ? "Approaching Rovaniemi" : next ? `→ ${next[0]}` : "Rovaniemi";
@@ -719,7 +739,7 @@ function tick() {
     if (journey.phase === "platform" && !near && !dialog) { $("hint").classList.remove("hidden"); $("hint").textContent = "Walk into the train through the glowing yellow door"; }
     if (journey.phase === "arrived" && !near && !dialog) {
       $("hint").classList.remove("hidden");
-      $("hint").textContent = world.isOutside() ? (cold > 0 ? "Brrr! −25 °C · find your glowing mailbox by the road" : "Find your glowing mailbox by the road") : "Rovaniemi! Step out through the yellow door";
+      $("hint").textContent = world.isOutside() ? (cold > 0 ? "Brrr, −25 °C. Find your glowing mailbox by the road" : "Find your glowing mailbox by the road") : "Rovaniemi! Step out through the yellow door";
     }
   }
   world.followCamera(camera, dt, Boolean(journey));
