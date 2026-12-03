@@ -83,17 +83,15 @@ Test card for the CREEM checkout: `4111 1111 1111 1111`, any future date, any CV
 
 Other settings: `PRODUCT_NAME` (the name shown in the game), `JUDGE_PASS` (show the skip-payment button, default on), `MIN_RIDE_SECONDS` and `RIDE_SECONDS_ECO|COMFORT|PLUS` (typical ride length per class).
 
-## Deploy
+## Deploy (Render)
 
-Rides research for several minutes and are kept in the API server's memory, so the **API needs an always-on host**. The **game itself is static** and can go on Vercel.
+One always-on Render service serves the game and its API on the same URL. (Not serverless/Vercel: rides research for minutes and are kept in the server's memory.)
 
-**1. API on Render (free):** Render → New → Blueprint → this repo. `render.yaml` sets it up; fill in the secrets in the dashboard (`ANTHROPIC_API_KEY`, `CREEM_API_KEY`, `CREEM_PRODUCT_COMFORT`, `CREEM_PRODUCT_PLUS`, optionally `ELEVENLABS_API_KEY` and `KEENABLE_API_KEY`). Check `https://<your-api>.onrender.com/api/health`.
+1. Render → **New → Blueprint** → this repo. `render.yaml` creates the service **arctic-scout**.
+2. Fill in the secrets: `ANTHROPIC_API_KEY`, `CREEM_API_KEY`, `CREEM_PRODUCT_COMFORT`, `CREEM_PRODUCT_PLUS`, and optionally `ELEVENLABS_API_KEY`, `KEENABLE_API_KEY`.
+3. After the first deploy, set `APP_URL` to the service URL (e.g. `https://arctic-scout.onrender.com`) so CREEM sends buyers back to the game. Check `/api/health`.
 
-**2. Game on Vercel:** import the repo (framework Vite, `vercel.json` included) and set the environment variable `VITE_API_BASE=https://<your-api>.onrender.com`. Deploy.
-
-**3. Connect them:** on Render set `APP_URL` and `ALLOWED_ORIGINS` to the Vercel URL (CREEM sends buyers back to `APP_URL`; `ALLOWED_ORIGINS` lets the game call the API).
-
-Prefer one service? Skip Vercel: the Render service also serves the built game on the same URL (`npm run build && npm start`).
+The free plan sleeps after 15 minutes without visits (the first visit then takes about a minute); open the site before demoing or use a paid instance.
 
 ## Project layout
 

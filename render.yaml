@@ -1,8 +1,9 @@
-# Render blueprint for the Arctic Scout API (always on: rides research for minutes and live in memory).
+# Render blueprint: one always-on service that serves the game AND its API on the same URL
+# (rides research for minutes and live in memory, so this is not a serverless app).
 # Render → New → Blueprint → pick this repo. Then fill in the secret values in the dashboard.
 services:
   - type: web
-    name: arctic-scout-api
+    name: arctic-scout
     runtime: node
     plan: free
     buildCommand: npm install && npm run build
@@ -15,9 +16,7 @@ services:
         value: Arctic Scout
       - key: JUDGE_PASS
         value: "true"
-      - key: APP_URL # the game's public URL (Vercel), CREEM sends buyers back here
-        sync: false
-      - key: ALLOWED_ORIGINS # same Vercel URL, so the game may call this API
+      - key: APP_URL # this service's public URL (https://<name>.onrender.com); CREEM sends buyers back here
         sync: false
       - key: ANTHROPIC_API_KEY
         sync: false
