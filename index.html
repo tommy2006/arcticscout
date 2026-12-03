@@ -8,6 +8,7 @@
   </head>
   <body>
     <div id="scene"></div>
+    <div id="snowfall" aria-hidden="true"></div>
 
     <!-- HUD during the ride -->
     <div id="hud" class="hidden">
@@ -52,10 +53,11 @@
     <div id="office" class="overlay">
       <div class="office-wrap">
         <header class="hero">
-          <div class="kicker">Night train Helsinki → Rovaniemi</div>
+          <div class="kicker"><span class="xmas-tag">Joulujuna</span> Christmas night train Helsinki → Rovaniemi</div>
           <h1 class="wordmark logo">arctic scout</h1>
-          <p class="tagline">Ride north. Arrive with your market research.</p>
+          <p class="tagline">Ride north for Christmas. Arrive with your market research.</p>
         </header>
+        <div class="xmas-lights" aria-hidden="true"></div>
         <div class="panel office-panel">
           <input id="idea" aria-label="What are you building?" placeholder="What are you building? e.g. an AI meal planner for students" maxlength="200" />
           <div id="tickets"></div>
@@ -88,7 +90,7 @@
       <div class="panel report-panel">
         <div class="arrival">
           <span class="station wordmark">rovaniemi</span>
-          <span class="arr-sub">You crossed the Arctic Circle.</span>
+          <span class="arr-sub">You crossed the Arctic Circle. Hyvää joulua!</span>
         </div>
         <div id="report-body"></div>
         <div class="report-actions">
