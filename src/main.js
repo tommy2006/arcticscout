@@ -327,7 +327,7 @@ function departIfBoarded() {
   world.setStation("riding"); // the train pulls out: Helsinki Central and the platform are left behind
   if (!disrupted) world.setSpeed(1);
   const mins = Math.round(config.ride.expected[journey.tier] / 60) || 1;
-  announce(`Doors closing. Welcome aboard InterCity 23. Next stop Rovaniemi, in about ${mins} minute${mins === 1 ? "" : "s"}. Your agents are already at work.`);
+  say(world.conductor, `Doors closing. Welcome aboard InterCity 23. Next stop Rovaniemi, in about ${mins} minute${mins === 1 ? "" : "s"}. Your agents are already at work.`);
   if (pendingQuestion) setTimeout(() => !dialog && pendingQuestion && askQuestion(pendingQuestion), 2500);
 }
 
@@ -337,7 +337,7 @@ function arriveAtStation() {
   world.setStation("rovaniemi");
   world.setDoors(true);
   if (dialog) closeDialog();
-  announce("Rovaniemi, final stop. Your report is in your mailbox on the path to Kaamos Lodge. Dress warm!");
+  say(world.conductor, "Rovaniemi, final stop. Your report is in your mailbox on the path to Kaamos Lodge. Dress warm!");
   // easter egg: Santa tumbles off his sleigh onto the platform right outside your window
   world.santaFall((santa, line) => {
     santa.label ||= nameTag(santa, "Santa Claus");
@@ -759,8 +759,7 @@ function updateMap(p) {
   const last = passed[passed.length - 1];
   if (last && !disrupted) {
     const [n] = last;
-    const nextT = (STOPS.find(([, t]) => t > last[1]) || [, 1])[1];
-    announce(`We're passing ${n}. ${n === "Oulu" ? "Snow ahead, Lapland is close." : "Next: the long stretch north."}`, () => shownProgress >= nextT);
+    say(world.conductor, `We're passing ${n}. ${n === "Oulu" ? "Snow ahead, Lapland is close." : "Next: the long stretch north."}`); // shown, not spoken
   }
 }
 
