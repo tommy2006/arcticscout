@@ -15,6 +15,19 @@ const app = express();
 const jobs = new Map();
 const judgePassOn = () => process.env.JUDGE_PASS !== "false";
 
+// CORS: the game can be hosted elsewhere (e.g. Vercel) and call this API across origins.
+// ALLOWED_ORIGINS = comma-separated list (e.g. https://arctic-scout.vercel.app); unset = allow any.
+const allowed = (process.env.ALLOWED_ORIGINS || "").split(",").map((s) => s.trim()).filter(Boolean);
+app.use((req, res, next) => {
+  const origin = req.get("origin");
+  if (origin && (!allowed.length || allowed.includes(origin))) {
+    res.set({ "Access-Control-Allow-Origin": origin, "Access-Control-Allow-Headers": "Content-Type", "Access-Control-Allow-Methods": "GET,POST,OPTIONS", Vary: "Origin" });
+  }
+  if (req.method === "OPTIONS") return res.sendStatus(204);
+  next();
+});
+app.get("/api/health", (_req, res) => res.json({ ok: true }));
+
 // Webhook needs the raw body for the signature, so register it before express.json()
 app.post("/api/webhooks/creem", express.raw({ type: "*/*" }), (req, res) => {
   const raw = req.body.toString("utf8");

@@ -37,6 +37,7 @@ The class names are the real VR (Finnish railways) classes.
 - **Your agents** (Aino the search agent, Matti the pricing scout, Liisa the review reader, Juha the news watcher, Sanna the strategist) sit in the seats with glowing laptops. Speech bubbles and the feed show what each one finds. In Extra Plus they stand up, walk over and ask you clarifying questions.
 - **Fellow passengers are potential buyers.** Claude plays three personas who walk up and ask what a real customer would ask ("How much would you charge me?"). Reply by typing; they answer in character with a buying-intent score and the price they'd pay. Their verdicts become the **passenger panel** in your report.
 - **Four carriages:** sauna & avanto (throw löyly on the kiuas, look at the ice bath), Eco, Extra / Extra Plus, and the restaurant car with Finnish food (karjalanpiirakka, korvapuusti, salmiakki, Fazer Blue, glögi, ruisreikäleipä, leipäjuusto with cloudberry jam, lonkero).
+- **Reports you can keep:** the arrival report is headline numbers, charts (price landscape, buyer intent, sources) and short bullets in collapsible sections. Download it as HTML (charts included, printable) or Markdown; every ride is saved in your browser under "Your past rides" in the ticket office.
 - **The journey is the progress bar.** The landscape turns from green to snow to polar night with aurora, and the minimap shows the train moving up Finland past Tampere and Oulu and over the Arctic Circle. The ride follows the real research: it never arrives before the report is ready.
 - **Train disruptions.** If the connection drops or an API fails, the train stops, a *LIIKENNEHÄIRIÖ* (traffic disruption) banner appears and the conductor announces it. Then it continues north.
 - **The conductor speaks** (ElevenLabs narration, or the browser voice without a key; 🔊 toggles it).
@@ -84,13 +85,15 @@ Other settings: `PRODUCT_NAME` (the name shown in the game), `JUDGE_PASS` (show 
 
 ## Deploy
 
-One Node service serves both the game and the API:
+Rides research for several minutes and are kept in the API server's memory, so the **API needs an always-on host**. The **game itself is static** and can go on Vercel.
 
-```bash
-npm install && npm run build && npm start   # serves on $PORT
-```
+**1. API on Render (free):** Render → New → Blueprint → this repo. `render.yaml` sets it up; fill in the secrets in the dashboard (`ANTHROPIC_API_KEY`, `CREEM_API_KEY`, `CREEM_PRODUCT_COMFORT`, `CREEM_PRODUCT_PLUS`, optionally `ELEVENLABS_API_KEY` and `KEENABLE_API_KEY`). Check `https://<your-api>.onrender.com/api/health`.
 
-Use an always-on host (Render, Railway, Fly.io, a VM). Serverless hosting is not a good fit: research runs for minutes in the background and journeys are kept in the server's memory. Set the same environment variables as in `.env`, and set `APP_URL` to the public URL so CREEM can send buyers back after checkout.
+**2. Game on Vercel:** import the repo (framework Vite, `vercel.json` included) and set the environment variable `VITE_API_BASE=https://<your-api>.onrender.com`. Deploy.
+
+**3. Connect them:** on Render set `APP_URL` and `ALLOWED_ORIGINS` to the Vercel URL (CREEM sends buyers back to `APP_URL`; `ALLOWED_ORIGINS` lets the game call the API).
+
+Prefer one service? Skip Vercel: the Render service also serves the built game on the same URL (`npm run build && npm start`).
 
 ## Project layout
 

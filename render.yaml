@@ -1,0 +1,35 @@
+# Render blueprint for the Arctic Scout API (always on: rides research for minutes and live in memory).
+# Render → New → Blueprint → pick this repo. Then fill in the secret values in the dashboard.
+services:
+  - type: web
+    name: arctic-scout-api
+    runtime: node
+    plan: free
+    buildCommand: npm install && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: PRODUCT_NAME
+        value: Arctic Scout
+      - key: JUDGE_PASS
+        value: "true"
+      - key: APP_URL # the game's public URL (Vercel), CREEM sends buyers back here
+        sync: false
+      - key: ALLOWED_ORIGINS # same Vercel URL, so the game may call this API
+        sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: CREEM_API_KEY
+        sync: false
+      - key: CREEM_API_BASE
+        value: https://test-api.creem.io
+      - key: CREEM_PRODUCT_COMFORT
+        sync: false
+      - key: CREEM_PRODUCT_PLUS
+        sync: false
+      - key: KEENABLE_API_KEY
+        sync: false
+      - key: ELEVENLABS_API_KEY
+        sync: false

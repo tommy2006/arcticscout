@@ -1,14 +1,17 @@
 import * as THREE from "three";
 import { CSS2DRenderer, CSS2DObject } from "three/addons/renderers/CSS2DRenderer.js";
 import { buildWorld } from "./world.js";
-import { renderReport } from "./report.js";
+import { renderReport, reportMarkdown, reportFileHtml, download, fileSlug } from "./report.js";
 import { addChristmas } from "./christmas.js";
 import { addGuide } from "./guide.js";
 import "@fontsource/michroma/400.css"; // the wide display face for the Arctic Express wordmark, bundled so it works offline
 
 const $ = (id) => document.getElementById(id);
+// Where the API lives. Empty = same origin (dev, or one service serving both). On Vercel, set
+// VITE_API_BASE to the API's URL (e.g. https://arctic-scout-api.onrender.com) before building.
+const API_BASE = (import.meta.env.VITE_API_BASE || "").replace(/\/$/, "");
 const api = async (path, opts = {}) => {
-  const r = await fetch(path, { headers: { "Content-Type": "application/json" }, ...opts });
+  const r = await fetch(API_BASE + path, { headers: { "Content-Type": "application/json" }, ...opts });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw Object.assign(new Error(j.error || `HTTP ${r.status}`), { status: r.status });
   return j;
@@ -75,7 +78,7 @@ function playNextLine() {
     playNextLine();
   };
   if (!config?.tts || voice.ttsBroken) return browserSpeak(line, done);
-  fetch("/api/tts", {
+  fetch(API_BASE + "/api/tts", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ text: line.text, who: line.kind === "announce" ? "conductor" : "chatter" }),
@@ -247,6 +250,7 @@ async function initOffice() {
     card("eco", `A quick scan of your top ${t.eco.competitors} competitors.`, "Board free") +
     card("comfort", `Deep research on ${t.comfort.competitors} competitors, pricing pages included.`, "Buy ticket") +
     card("plus", "Everything above, plus pricing history, strategy and a CREEM launch.", "Buy ticket");
+  renderHistory();
   $("tickets").addEventListener("click", (e) => {
     const b = e.target.closest("button[data-tier]");
     if (b) buy(b.dataset.tier, Boolean(b.dataset.judge), b);
@@ -704,26 +708,37 @@ function rideProgress(now, dt) {
 
 function openMailbox() {
   journey.done = true;
+  journey.at = Date.now();
   $("hud").classList.add("hidden");
   updateLabels(null);
   $("frost").style.opacity = 0;
   if (dialog) closeDialog();
   speak("Welcome to Lapland!");
+  saveToHistory(journey);
+  showReport(journey);
+}
+
+// Render a report (this ride's, or one from the history) and wire its buttons.
+function showReport(rep) {
+  $("office").classList.add("hidden");
   $("report").classList.remove("hidden");
-  $("report-body").innerHTML = renderReport(journey, config);
+  $("report-body").innerHTML = renderReport(rep, config);
+  $("report").scrollTop = 0;
+  $("dl-html").onclick = () => download(`${fileSlug(rep.idea)}-report.html`, reportFileHtml(rep, config), "text/html");
+  $("dl-md").onclick = () => download(`${fileSlug(rep.idea)}-report.md`, reportMarkdown(rep, config), "text/markdown");
   const launch = $("launch-pricing");
   if (launch)
     launch.onclick = async () => {
       launch.disabled = true;
       launch.textContent = "Creating products in CREEM…";
       try {
-        const r = await api(`/api/journeys/${journey.id}/launch-pricing`, { method: "POST" });
+        const r = await api(`/api/journeys/${rep.id}/launch-pricing`, { method: "POST" });
         $("launch-result").innerHTML = r.created
           .map((c) => `✔ ${escapeHtml(c.name)} · €${c.price_eur} ${c.billing} · <a href="${c.checkoutUrl}" target="_blank" rel="noopener">checkout link</a>`)
           .join("<br>");
         launch.textContent = "Launched in CREEM";
       } catch (e) {
-        $("launch-result").textContent = e.message;
+        $("launch-result").textContent = e.status === 404 ? "This ride is no longer on the server. Launch from a fresh Extra Plus ride." : e.message;
         launch.disabled = false;
         launch.textContent = "Try again";
       }
@@ -735,20 +750,62 @@ function openMailbox() {
       landing.textContent = "Designing your landing page…";
       const win = window.open("", "_blank");
       try {
-        const r = await api(`/api/journeys/${journey.id}/landing`, { method: "POST" });
+        const r = await api(`/api/journeys/${rep.id}/landing`, { method: "POST" });
         const url = URL.createObjectURL(new Blob([r.html], { type: "text/html" }));
         if (win) win.location = url;
         $("landing-result").innerHTML = `<a href="${url}" target="_blank" rel="noopener">Open landing page</a> · <a href="${url}" download="landing.html">Download HTML</a>`;
         landing.textContent = "Landing page ready";
       } catch (e) {
         win?.close();
-        $("landing-result").textContent = e.message;
+        $("landing-result").textContent = e.status === 404 ? "This ride is no longer on the server." : e.message;
         landing.disabled = false;
         landing.textContent = "Try again";
       }
     };
   const up = $("upgrade");
   if (up) up.onclick = resetToOffice;
+}
+
+// ---------- history: past ideas and reports, kept in this browser ----------
+const HISTORY_KEY = "arcticscout.history.v1";
+function loadHistory() {
+  try {
+    return JSON.parse(localStorage.getItem(HISTORY_KEY) || "[]");
+  } catch {
+    return [];
+  }
+}
+function saveToHistory(j) {
+  if (!j.report) return;
+  const entry = { id: j.id, idea: j.idea, tier: j.tier, at: j.at, report: j.report, sources: j.sources, personas: j.personas, landingReady: j.landingReady };
+  const list = [entry, ...loadHistory().filter((h) => h.id !== j.id)].slice(0, 20);
+  try {
+    localStorage.setItem(HISTORY_KEY, JSON.stringify(list));
+  } catch {
+    try { localStorage.setItem(HISTORY_KEY, JSON.stringify(list.slice(0, 5))); } catch {} // storage full: keep the newest few
+  }
+  renderHistory();
+}
+function renderHistory() {
+  const list = loadHistory();
+  const box = $("history");
+  if (!box) return;
+  if (!list.length) return (box.innerHTML = "");
+  box.innerHTML = `<details${list.length <= 3 ? " open" : ""}><summary>Your past rides (${list.length})</summary>${list
+    .map(
+      (h, i) => `<div class="hist-row"><span><b>${escapeHtml(h.idea)}</b><small>${escapeHtml(config?.tiers?.[h.tier]?.label || h.tier)} · ${new Date(h.at).toLocaleDateString()}</small></span>
+      <button class="ghost" data-open="${i}">Open</button><button class="ghost" data-dl="${i}" title="Download">⬇</button></div>`
+    )
+    .join("")}<p><button class="ghost" id="hist-clear">Clear history</button></p></details>`;
+  box.onclick = (e) => {
+    const o = e.target.closest("[data-open]"), d = e.target.closest("[data-dl]");
+    if (o) showReport(list[+o.dataset.open]);
+    if (d) download(`${fileSlug(list[+d.dataset.dl].idea)}-report.html`, reportFileHtml(list[+d.dataset.dl], config), "text/html");
+    if (e.target.id === "hist-clear" && confirm("Delete all saved reports from this browser?")) {
+      localStorage.removeItem(HISTORY_KEY);
+      renderHistory();
+    }
+  };
 }
 
 function resetToOffice() {
@@ -758,6 +815,7 @@ function resetToOffice() {
   $("report").classList.add("hidden");
   $("hud").classList.add("hidden");
   $("office").classList.remove("hidden");
+  renderHistory();
 }
 $("ride-again").onclick = resetToOffice;
 $("skip-walk").onclick = () => journey?.phase === "arrived" && openMailbox();
