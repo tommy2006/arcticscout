@@ -574,11 +574,9 @@ async function sendChat(text) {
     thinkingEl.remove();
     $("dialog-text").innerHTML += `<br><b>${escapeHtml(a.name)}:</b> ${escapeHtml(r.reply)}${r.source ? sourceLine({ source: r.source }) : ""}`;
     $("dialog-text").scrollTop = 1e6;
-    $("dialog-meter").innerHTML = `Would buy: <b>${r.interest}%</b>${r.wouldPay ? `, would pay up to <b>€${escapeHtml(r.wouldPay)}</b>/mo` : ""}`;
-    $("dialog-meter").classList.remove("hidden");
     say(a, r.reply);
     const p = journey.personas.find((x) => x.id === a.key);
-    if (p) Object.assign(p, { interest: r.interest, wouldPay: r.wouldPay, talked: true });
+    if (p) p.talked = true;
   } catch (e) {
     thinkingEl.remove();
     $("dialog-text").innerHTML += `<br><i>(${escapeHtml(e.status ? e.message : "The message didn't get through")})</i>`;

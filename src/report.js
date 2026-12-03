@@ -91,8 +91,6 @@ export function renderReport(journey, config, { forFile = false } = {}) {
   const priced = parsed.filter((x) => x.p.unit === unit).map((x) => ({ c: x.c, v: x.p.v }));
   const prices = priced.map((x) => x.v);
   const ps = journey.personas || [];
-  const talked = ps.filter((p) => p.talked && p.interest != null);
-  const avgIntent = talked.length ? Math.round(talked.reduce((a, p) => a + p.interest, 0) / talked.length) : null;
   const recTiers = r.pricingRecommendation?.tiers || [];
   const yourEntry = recTiers
     .map((t) => ({ t, v: Number(t.price_eur), unit: t.billing === "monthly" ? "mo" : "once" }))
@@ -111,7 +109,7 @@ export function renderReport(journey, config, { forFile = false } = {}) {
     <div class="kpi"><b>${comps.length}</b><span>competitors</span></div>
     <div class="kpi"><b>${prices.length ? `${eur(Math.min(...prices))}–${eur(Math.max(...prices))}` : "—"}</b><span>${prices.length ? `their prices${per(unit)}` : "no public prices"}</span></div>
     <div class="kpi hi"><b>${yourEntry ? eur(yourEntry.v) : "—"}</b><span>${yourEntry ? `your entry price${per(unit)}` : "pricing in Extra Plus"}</span></div>
-    <div class="kpi"><b>${avgIntent != null ? `${avgIntent}%` : "—"}</b><span>${avgIntent != null ? "would buy" : "no pitches yet"}</span></div>
+    <div class="kpi"><b>${r.sourcesCount ?? 0}</b><span>web sources</span></div>
   </div>`;
 
   if (recTiers.length)
@@ -139,10 +137,6 @@ export function renderReport(journey, config, { forFile = false } = {}) {
   if (r.gaps?.length)
     html += `<div class="rp-block"><h3>Gaps you can own</h3><ol class="rp-cards">${r.gaps.slice(0, 3).map((g) => `<li>${esc(clip(g, 70))}</li>`).join("")}</ol></div>`;
 
-  if (talked.length) {
-    const rows = talked.map((p) => ({ label: p.name.split(" ")[0], value: p.interest ?? 0, display: `${p.interest ?? 0}%`, tip: `${p.name}, ${p.who}${p.wouldPay ? ` · up to €${p.wouldPay}/mo` : ""}` }));
-    html += `<div class="rp-block"><h3>Would they buy?</h3>${barChart(rows, { max: 100 })}</div>`;
-  }
 
   // ===== full details: one closed drawer =====
   let more = "";
@@ -162,7 +156,7 @@ export function renderReport(journey, config, { forFile = false } = {}) {
   if (hist.length) more += `<h4>Price changes, 12 months</h4><ul class="rp-timeline">${hist.slice(0, 4).map((h) => `<li><b>${esc(h.competitor)}</b> ${esc(clip(h.change, 70))}</li>`).join("")}</ul>`;
   if (r.marketNotes?.length) more += `<h4>Market notes</h4>${ul(r.marketNotes.slice(0, 3), 90)}`;
   if (r.nextSteps?.length) more += `<h4>Next steps</h4><ul class="rp-check">${r.nextSteps.slice(0, 4).map((x) => `<li><label><input type="checkbox"> ${esc(clip(x, 80))}</label></li>`).join("")}</ul>`;
-  if (ps.length && !talked.length) more += `<h4>Passengers</h4><p class="rp-note">You didn't pitch anyone this ride. Answer their questions next time.</p>`;
+  if (ps.length) more += `<h4>Questions to prepare for</h4><ul>${ps.map((p) => `<li>${esc(p.opener)}</li>`).join("")}</ul>`;
   if (journey.sources?.length)
     more += `<h4>Sources (${journey.sources.length})</h4><ol class="rp-sources">${journey.sources
       .slice(0, 40)
@@ -202,7 +196,7 @@ export function reportMarkdown(journey, config) {
   if (r.marketNotes?.length) L.push("## Market notes", ...r.marketNotes.map((m) => `- ${m}`), "");
   const ps = journey.personas || [];
   if (ps.length)
-    L.push("## Passenger panel", ...ps.map((p) => `- **${p.name}** (${p.who}): ${p.talked ? `${p.interest}% likely to buy${p.wouldPay ? `, up to €${p.wouldPay}/mo` : ""}` : `asked "${p.opener}"`}`), "");
+    L.push("## Questions to prepare for", ...ps.map((p) => `- ${p.opener}`), "");
   if (r.nextSteps?.length) L.push("## Next steps this week", ...r.nextSteps.map((s) => `- [ ] ${s}`), "");
   if (journey.sources?.length) L.push("## Sources", ...journey.sources.slice(0, 60).map((s) => `- [${s.title || s.url}](${s.url})`), "");
   return L.join("\n");

@@ -84,8 +84,6 @@ export async function generate(job) {
   job.personas = list.map((p, i) => ({
     id: `p${i}`,
     ...p,
-    interest: null,
-    wouldPay: null,
     history: [],
     // the first passengers think with Keenable: they look things up before asking
     keenable: i < THINKERS,
@@ -163,10 +161,9 @@ export async function chat(job, persona, message) {
       ? `But I just read on ${found.host}: "${found.title.slice(0, 70)}". How is yours better?`
       : QUESTION_BANK[(persona.asked.length - 1 + Number(persona.id.slice(1)) * 2) % QUESTION_BANK.length](job.idea);
     persona.asked.push(next);
-    persona.interest = Math.min(90, (persona.interest ?? 30) + (kind === "long" ? 12 : kind === "price" ? 8 : 2));
     const reply = `${reaction} ${next}`;
     persona.history.push({ from: persona.name, text: reply });
-    return { reply, question: next, interest: persona.interest, wouldPay: null, source: found && persona.source };
+    return { reply, question: next, source: found && persona.source };
   }
   const place = placeOf(job.idea) || "Finland and the Nordics";
   const web = candidates.length
@@ -175,15 +172,13 @@ export async function chat(job, persona, message) {
   const { data } = await llm.askJson(
     "eco",
     `You are ${persona.name}, ${persona.who}, chatting with a founder on a train to Lapland. Stay in character and be honest like a real buyer (not a cheerleader). Every reply: one short reaction to what the founder just said, then exactly ONE new clarifying question about their idea that helps them think it through (who it's for, the problem, alternatives, pricing, setup, data, integrations, the team). Never repeat a question already asked. Max 2 short sentences in total. Reply only with JSON.`,
-    `The founder's product: "${job.idea}".\nQuestions you already asked: ${JSON.stringify(persona.asked)}\nConversation so far:\n${persona.history.map((h) => `${h.from}: ${h.text}`).join("\n")}${web}\n\nReply to the founder. Then rate how likely you are to buy (0-100) and the most you'd pay per month in EUR (null if you wouldn't). JSON: {"reply":"reaction + new question","question":"just the new question","pick":-1,"interest":0,"wouldPay":null}`,
+    `The founder's product: "${job.idea}".\nQuestions you already asked: ${JSON.stringify(persona.asked)}\nConversation so far:\n${persona.history.map((h) => `${h.from}: ${h.text}`).join("\n")}${web}\n\nReply to the founder. JSON: {"reply":"reaction + new question","question":"just the new question","pick":-1}`,
     1200
   );
   if (data.question) persona.asked.push(data.question);
   const k = Number(data.pick);
   found = Number.isInteger(k) && k >= 0 && k < candidates.length ? candidates[k] : null;
   if (found) persona.source = { title: found.title, url: found.url, host: found.host };
-  persona.interest = Math.max(0, Math.min(100, Number(data.interest) || 0));
-  persona.wouldPay = data.wouldPay ?? null;
   persona.history.push({ from: persona.name, text: data.reply });
-  return { reply: data.reply, question: data.question, interest: persona.interest, wouldPay: persona.wouldPay, source: found && persona.source };
+  return { reply: data.reply, question: data.question, source: found && persona.source };
 }

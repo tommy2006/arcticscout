@@ -95,7 +95,7 @@ function view(job, since = 0) {
     progress: job.progress,
     paid: job.paid,
     question: job.question,
-    personas: (job.personas || []).map(({ id, name, who, opener, interest, wouldPay, history, keenable, mood, thinking, source }) => ({ id, name, who, opener, interest, wouldPay, talked: history.length > 0, keenable, mood, thinking, source })),
+    personas: (job.personas || []).map(({ id, name, who, opener, history, keenable, mood, thinking, source }) => ({ id, name, who, opener, talked: history.length > 0, keenable, mood, thinking, source })),
     events: job.events.slice(since),
     eventCount: job.events.length,
     report: job.status === "done" ? job.report : null,
