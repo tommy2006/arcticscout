@@ -197,7 +197,7 @@ function board(id, tier, idea) {
 }
 
 function departIfBoarded() {
-  if (journey?.phase !== "platform" || world.isOutside()) return;
+  if (journey?.phase !== "platform" || !world.isAboard()) return; // fully inside, not standing in the doorway
   journey.phase = "riding";
   ridingSince = performance.now();
   world.setDoors(false);

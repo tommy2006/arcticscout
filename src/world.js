@@ -600,7 +600,10 @@ export function buildWorld(scene) {
         const mul = world.coldness() > 0 ? 0.4 + 0.3 * gear.size : stationName === "rovaniemi" && isOutside() ? 0.85 : 1;
         v.normalize().multiplyScalar(4.2 * mul * dt);
         const x = player.position.x, z = player.position.z;
-        if (canStand(x + v.x, z + v.z)) { player.position.x += v.x; player.position.z += v.z; }
+        if (!canStand(x, z)) {
+          // safety net: if we're ever somewhere invalid, let any move that heads back to the aisle through
+          if (Math.abs(z + v.z) < Math.abs(z)) { player.position.x += v.x; player.position.z += v.z; }
+        } else if (canStand(x + v.x, z + v.z)) { player.position.x += v.x; player.position.z += v.z; }
         else if (canStand(x + v.x, z)) player.position.x += v.x;
         else if (canStand(x, z + v.z)) player.position.z += v.z;
         player.rotation.y = Math.atan2(v.x, v.z);
@@ -675,7 +678,13 @@ export function buildWorld(scene) {
     setSpeed: (s) => (speedTarget = s),
     loyly: () => (steamBoost = 1),
     gear, wear, setStation, isOutside,
-    setDoors: (open) => (doorsOpen = open),
+    // Closing the doors never traps the player in the doorway: step them into the aisle.
+    setDoors(open) {
+      doorsOpen = open;
+      const p = player.position;
+      if (!open && !insideOk(p.x, p.z)) p.z = THREE.MathUtils.clamp(p.z, -0.4, 0.4);
+    },
+    isAboard: () => insideOk(player.position.x, player.position.z),
     // 0 = warm, 1 = freezing. Only outside in Rovaniemi; each piece of gear halves it.
     coldness: () => (stationName === "rovaniemi" && isOutside() ? (2 - gear.size) / 2 : 0),
     placeOnPlatform(tier) {
