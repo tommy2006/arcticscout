@@ -103,7 +103,7 @@ function updateLabels(near) {
     t.el.classList.toggle("off", !show);
   }
   // speech bubbles far down the train fade out; questions always stay
-  for (const a of [...Object.values(world.agents), ...Object.values(world.passengers), world.conductor, world.pertti, world.sleeper]) {
+  for (const a of [...Object.values(world.agents), ...Object.values(world.passengers), world.conductor, ...world.extras]) {
     if (!a.bubble) continue;
     a.mesh.getWorldPosition(tmpV);
     const far = Math.hypot(tmpV.x - pp.x, tmpV.z - pp.z) > 10 && !a.bubble.element.classList.contains("question");
@@ -131,7 +131,7 @@ world.attachMailboxLabels((m) =>
   m.kind === "mailbox" ? attachLabel(m.mesh, "📬 <b>YOUR REPORT</b>", "npc-label mine", 2.1) : nameTag(m, m.family, "npc-label small", 1.75, true)
 );
 world.attachThingLabels((t) =>
-  t.kind === "extra"
+  t.kind === "extra" || t.kind === "staff"
     ? nameTag(t, `${t.name} <small>${t.role}</small>`)
     : nameTag(t, t.name, "npc-label", t.kind === "food" ? 0.55 : 1.2, true)
 );
@@ -511,6 +511,19 @@ function scheduleEasterEggs() {
     setTimeout(tick, 25000 + Math.random() * 25000);
   };
   setTimeout(tick, 18000);
+  // Tiina calls out from the café counter now and then
+  const SERVER_LINES = [
+    "Kahvia? Fresh coffee, €4.20. Yes Pertti, still €4.20.",
+    "Karjalanpiirakat just came out of the oven!",
+    "Glögi with almonds and raisins, perfect before −25 °C.",
+    "Today's special: poronkäristys, reindeer with lingonberries.",
+  ];
+  const serverTick = () => {
+    if (!journey || journey.done) return;
+    if (!dialog) say(world.server, SERVER_LINES[Math.floor(Math.random() * SERVER_LINES.length)]);
+    setTimeout(serverTick, 22000 + Math.random() * 20000);
+  };
+  setTimeout(serverTick, 12000);
 }
 
 // ---------- ride / arrival ----------

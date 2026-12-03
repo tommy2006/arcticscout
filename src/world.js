@@ -38,6 +38,7 @@ export function buildWorld(scene) {
   scene.add(train);
   const cars = {};
   const wallM = mat(0xf1f5f9);
+  const creamM = mat(0xf4ead8);
   const woodM = mat(0xc08a4e);
   const greenM = mat(0x2f9e44);
   const floorM = { "-1": mat(0x8b5a2b), 0: mat(0x5b6472), 1: mat(0x3b3f4a), 2: mat(0x6b4f3a) };
@@ -59,7 +60,7 @@ export function buildWorld(scene) {
     g.position.x = carX(i);
     train.add(g);
     cars[i] = g;
-    const wm = i === -1 ? woodM : wallM;
+    const wm = i === -1 ? woodM : i === 2 ? creamM : wallM;
     const floor = box(L, 0.2, W, floorM[i]);
     floor.position.y = -0.1;
     g.add(floor);
@@ -188,23 +189,218 @@ export function buildWorld(scene) {
     train.add(roof, plate);
   }
 
-  // ---------- restaurant car ----------
+  // ---------- restaurant car: booths, café counter, kitchen ----------
+  // Along the car (local x): entrance with books and winter gear (−8…−5.6), six velvet booths
+  // (−5.6…1.6), a standing table and the menu (1.6…4.4), the café counter across the car, the kitchen behind it.
+  const blockers = []; // furniture the player can't walk through (world coords)
+  const block = (car, x0, x1, z0, z1) => blockers.push({ x0: carX(car) + x0, x1: carX(car) + x1, z0, z1 });
   const rest = cars[2];
-  const counter = box(5, 1.05, 0.8, mat(0x7c2d12));
-  counter.position.set(3.5, 0.52, -1.2);
-  const counterTop = box(5.1, 0.06, 0.9, mat(0xe7e5e4));
-  counterTop.position.set(3.5, 1.07, -1.2);
-  rest.add(counter, counterTop);
-  for (const x of [-5.5, -2.5])
-    for (const z of [-1.1, 1.1]) {
-      const t = box(1.1, 0.06, 0.8, mat(0xf5f5f4));
-      t.position.set(x, 0.75, z);
-      const leg = box(0.1, 0.75, 0.1, mat(0x52525b));
-      leg.position.set(x, 0.37, z);
-      rest.add(t, leg);
-      addSeat(rest, x - 0.8, z, mat(0x9a3412), 0.5, 2);
-      addSeat(rest, x + 0.8, z, mat(0x9a3412), 0.5, 2, "", true);
+  const darkWoodM = mat(0x4a2c1a, { roughness: 0.6 });
+  const velvetM = mat(0x1f4d3a, { roughness: 0.95 });
+  const brassM = mat(0xc8a24a, { metalness: 0.8, roughness: 0.35 });
+  const clothM = mat(0xffffff, { map: checkerTexture("#a61b1b", "#fbf7ef"), roughness: 0.9 });
+  const curtainM = mat(0x7f1d1d, { roughness: 0.95 });
+  const shadeM = new THREE.MeshStandardMaterial({ color: 0xffe6b0, emissive: 0xffc46b, emissiveIntensity: 0.9, side: THREE.DoubleSide });
+  const whiteM = mat(0xffffff, { roughness: 0.4 });
+
+  // dark wood wainscot, curtains at every window, a runner down the aisle
+  const wain = box(L - 0.3, 0.9, 0.03, darkWoodM);
+  wain.position.set(0, 0.47, -W / 2 + 0.075);
+  const wainN = box(L - 0.3, 0.6, 0.03, darkWoodM);
+  wainN.position.set(0, 0.32, W / 2 - 0.075);
+  rest.add(wain, wainN);
+  for (let x = -L / 2 + 1; x < L / 2; x += 2) {
+    const valance = box(1.75, 0.22, 0.08, curtainM);
+    valance.position.set(x, 2.12, -W / 2 + 0.12);
+    rest.add(valance);
+    for (const sx of [-1, 1]) {
+      const c = box(0.28, 1.15, 0.06, curtainM);
+      c.position.set(x + sx * 0.72, 1.55, -W / 2 + 0.14);
+      rest.add(c);
     }
+  }
+  const runner = box(12.2, 0.01, 1.0, mat(0xb08a3e));
+  runner.position.set(-1.7, 0.006, 0);
+  const runnerIn = box(12.0, 0.012, 0.86, mat(0x6b1d1d, { roughness: 1 }));
+  runnerIn.position.set(-1.7, 0.008, 0);
+  rest.add(runner, runnerIn);
+
+  // booths: velvet benches, checked tablecloth, a glowing lamp, plates, cups and a flower
+  const plateG = new THREE.CylinderGeometry(0.11, 0.09, 0.02, 18);
+  const cupG = new THREE.CylinderGeometry(0.04, 0.035, 0.07, 12);
+  function booth(cx, side, highBack) {
+    const g = new THREE.Group();
+    g.position.set(cx, 0, side * 1.25);
+    rest.add(g);
+    const top = box(0.95, 0.05, 0.8, darkWoodM);
+    top.position.y = 0.75;
+    const cloth = box(1.0, 0.012, 0.86, clothM);
+    cloth.position.y = 0.782;
+    const leg = box(0.1, 0.72, 0.1, darkWoodM);
+    leg.position.y = 0.36;
+    g.add(top, cloth, leg);
+    for (const sx of [-1, 1]) {
+      const seat = box(0.5, 0.45, 0.95, velvetM);
+      seat.position.set(sx * 0.82, 0.42, 0);
+      const h = highBack ? 0.85 : 0.5;
+      const back = box(0.14, h, 0.95, velvetM);
+      back.position.set(sx * 1.04, 0.645 + h / 2, 0);
+      const cap = box(0.18, 0.05, 0.99, darkWoodM);
+      cap.position.set(sx * 1.04, 0.67 + h, 0);
+      const plate = new THREE.Mesh(plateG, whiteM);
+      plate.position.set(sx * 0.27, 0.798, 0);
+      const cup = new THREE.Mesh(cupG, whiteM);
+      cup.position.set(sx * 0.3, 0.825, -side * 0.24);
+      g.add(seat, back, cap, plate, cup);
+    }
+    const wz = side * 0.27; // lamp and flower sit on the wall side of the table
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 0.03, 12), brassM);
+    base.position.set(-0.08, 0.805, wz);
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.2, 6), brassM);
+    stem.position.set(-0.08, 0.92, wz);
+    const shade = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.11, 0.12, 14, 1, true), shadeM);
+    shade.position.set(-0.08, 1.04, wz);
+    const vase = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.025, 0.1, 10), mat(0x60a5fa, { roughness: 0.2 }));
+    vase.position.set(0.12, 0.84, wz);
+    const bloom = new THREE.Mesh(new THREE.SphereGeometry(0.045, 10, 8), mat([0xef4444, 0xfacc15, 0xf8fafc][Math.floor(Math.random() * 3)]));
+    bloom.position.set(0.12, 0.93, wz);
+    g.add(base, stem, shade, vase, bloom);
+    block(2, cx - 1.15, cx + 1.15, side < 0 ? -2 : 0.72, side < 0 ? -0.72 : 2);
+  }
+  for (const cx of [-4.4, -2.0, 0.4]) {
+    booth(cx, -1, true);
+    booth(cx, 1, false); // lower backs on the near side so the camera can see over them
+  }
+  const diningLight = new THREE.PointLight(0xffc98a, 0, 8);
+  diningLight.position.set(-2, 2.3, 0);
+  rest.add(diningLight);
+  cabinLights.push(diningLight);
+
+  // entrance: a bookshelf (Moomins, crosswords) opposite the winter-gear rack
+  const shelf = new THREE.Group();
+  const shelfBody = box(1.3, 1.7, 0.36, darkWoodM);
+  shelfBody.position.y = 0.85;
+  shelf.add(shelfBody);
+  const bookColors = [0x1d4ed8, 0xb91c1c, 0x15803d, 0xca8a04, 0x7c3aed, 0xf8fafc, 0x0f766e];
+  for (const y of [0.25, 0.75, 1.25])
+    for (let k = 0, x = -0.55; x < 0.5; k++) {
+      const w = 0.06 + Math.random() * 0.06;
+      const h = 0.26 + Math.random() * 0.12;
+      const book = box(w, h, 0.22, mat(bookColors[(k + Math.round(y * 4)) % bookColors.length]));
+      book.position.set(x + w / 2, y + h / 2, 0.1);
+      shelf.add(book);
+      x += w + 0.01;
+    }
+  shelf.position.set(-7.0, 0, -1.55);
+  rest.add(shelf);
+  block(2, -7.7, -6.3, -2, -1.3);
+
+  // a standing table with two bar stools, the chalk menu and a big plant before the counter
+  const ht = new THREE.Group();
+  const htTop = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 0.04, 24), darkWoodM);
+  htTop.position.y = 1.06;
+  const htPole = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 1.04, 8), brassM);
+  htPole.position.y = 0.52;
+  const htBase = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 0.03, 20), darkWoodM);
+  htBase.position.y = 0.015;
+  const htCup = new THREE.Mesh(cupG, whiteM);
+  htCup.position.set(0.1, 1.115, 0.05);
+  ht.add(htTop, htPole, htBase, htCup);
+  for (const sx of [-1, 1]) {
+    const stoolSeat = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.07, 18), velvetM);
+    stoolSeat.position.set(sx * 0.62, 0.76, 0);
+    const stoolPole = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.74, 8), brassM);
+    stoolPole.position.set(sx * 0.62, 0.37, 0);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.13, 0.012, 6, 18), brassM);
+    ring.rotation.x = Math.PI / 2;
+    ring.position.set(sx * 0.62, 0.3, 0);
+    ht.add(stoolSeat, stoolPole, ring);
+  }
+  ht.position.set(2.9, 0, -1.2);
+  rest.add(ht);
+  block(2, 2.1, 3.7, -2, -0.78);
+  const menuStand = new THREE.Group();
+  const board = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.62, 0.85),
+    new THREE.MeshStandardMaterial({ map: chalkTexture(["RUOKALISTA", "Lohikeitto 12,90", "Poronkäristys 18,90", "Karjalanpiirakka 2,50", "Glögi 3,50"]), side: THREE.DoubleSide })
+  );
+  board.position.y = 0.75;
+  board.rotation.x = -0.12;
+  const easel = box(0.04, 1.3, 0.04, darkWoodM);
+  easel.position.set(0, 0.62, -0.12);
+  easel.rotation.x = 0.2;
+  menuStand.add(board, easel);
+  menuStand.position.set(2.2, 0, 1.35);
+  menuStand.rotation.y = -0.5;
+  rest.add(menuStand);
+  makePlant(rest, 3.75, 1.35, 1.2);
+  block(2, 1.85, 4.2, 1.0, 2);
+
+  // the café counter across the car, foods under glass, a till at the end
+  const counterM = mat(0x5a3220, { roughness: 0.6 });
+  const stoneM = mat(0xe7e2da, { roughness: 0.35 });
+  const counterBody = box(0.8, 1.02, 2.78, counterM);
+  counterBody.position.set(5.0, 0.51, -0.39);
+  const counterTop = box(0.92, 0.05, 2.86, stoneM);
+  counterTop.position.set(5.0, 1.045, -0.39);
+  const footRail = box(0.05, 0.05, 2.7, brassM);
+  footRail.position.set(4.52, 0.16, -0.39);
+  const caseGlass = box(0.72, 0.32, 1.92, glassM);
+  caseGlass.position.set(5.0, 1.23, -0.72);
+  const caseTop = box(0.04, 0.03, 1.96, darkWoodM); // just a front rail, so the food stays visible from above
+  caseTop.position.set(4.64, 1.4, -0.72);
+  const till = box(0.26, 0.16, 0.3, mat(0x1f2937, { metalness: 0.4 }));
+  till.position.set(5.08, 1.15, 0.65);
+  const tillScreen = box(0.02, 0.14, 0.22, new THREE.MeshStandardMaterial({ color: 0x0f172a, emissive: 0x38bdf8, emissiveIntensity: 0.6 }));
+  tillScreen.position.set(4.94, 1.3, 0.65);
+  rest.add(counterBody, counterTop, footRail, caseGlass, caseTop, till, tillScreen);
+  for (let k = 0; k < 3; k++) {
+    const panel = box(0.02, 0.6, 0.7, darkWoodM);
+    panel.position.set(4.59, 0.52, -1.45 + k * 0.92);
+    rest.add(panel);
+  }
+
+  // kitchen behind the counter: tiled floor, back counter, coffee machine, glowing fridge, chalk menu
+  const kFloor = box(2.5, 0.012, W - 0.1, mat(0xffffff, { map: tileTexture("#2a2a2a", "#e8e4dc", 2.5 / 0.4, (W - 0.1) / 0.4) }));
+  kFloor.position.set(6.7, 0.007, 0);
+  const steelM = mat(0xa1a7b0, { metalness: 0.6, roughness: 0.35 });
+  const backCounter = box(0.5, 0.95, 3.4, steelM);
+  backCounter.position.set(7.65, 0.475, 0);
+  const coffee = box(0.34, 0.46, 0.4, mat(0x1f2937, { metalness: 0.6, roughness: 0.3 }));
+  coffee.position.set(7.62, 1.18, -0.7);
+  const coffeeLight = box(0.02, 0.04, 0.04, new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xef4444, emissiveIntensity: 2 }));
+  coffeeLight.position.set(7.44, 1.3, -0.6);
+  const micro = box(0.36, 0.25, 0.46, mat(0xe5e7eb));
+  micro.position.set(7.62, 1.08, 0.45);
+  rest.add(kFloor, backCounter, coffee, coffeeLight, micro);
+  for (let k = 0; k < 4; k++) {
+    const c = new THREE.Mesh(cupG, whiteM);
+    c.position.set(7.6, 0.99 + k * 0.07, 1.25);
+    rest.add(c);
+  }
+  const fridge = box(0.76, 1.9, 0.5, mat(0xd4d4d8, { metalness: 0.3 }));
+  fridge.position.set(5.95, 0.95, -1.5);
+  const fridgeGlow = box(0.62, 1.6, 0.02, new THREE.MeshStandardMaterial({ color: 0xe0f2fe, emissive: 0xbfe6ff, emissiveIntensity: 0.7 }));
+  fridgeGlow.position.set(5.95, 1.0, -1.24);
+  rest.add(fridge, fridgeGlow);
+  const bottleColors = [0x16a34a, 0xdc2626, 0xf59e0b, 0x2563eb, 0xe5e7eb];
+  for (const y of [0.45, 0.95, 1.45])
+    for (let k = 0; k < 4; k++) {
+      const b = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.22, 8), mat(bottleColors[(k + y * 2) % 5 | 0]));
+      b.position.set(5.72 + k * 0.15, y + 0.12, -1.3);
+      rest.add(b);
+    }
+  const kitchenMenu = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.3, 0.72),
+    new THREE.MeshStandardMaterial({ map: chalkTexture(["KAHVILA · CAFÉ", "Kahvi 4,20", "Korvapuusti 3,20", "Leipäjuusto 5,00", "Lonkero 4,90"]) })
+  );
+  kitchenMenu.position.set(7.2, 1.85, -1.66);
+  rest.add(kitchenMenu);
+  const kitchenLight = new THREE.PointLight(0xfff1d6, 0, 6);
+  kitchenLight.position.set(6.6, 2.3, 0);
+  rest.add(kitchenLight);
+  cabinLights.push(kitchenLight);
+  block(2, 4.55, 8.3, -2, 2); // staff only behind the counter
   const things = buildFoods(rest);
 
   // winter gear rack by the restaurant car entrance: jacket + boots for −25 °C in Rovaniemi
@@ -223,14 +419,17 @@ export function buildWorld(scene) {
   rack.add(jacketMesh, bootsMesh);
   rack.position.set(-6.8, 0, 1.3);
   rest.add(rack);
+  block(2, -7.55, -6.05, 0.95, 2);
   const gearSign = makeSign("Talvivarusteet · Winter gear", "#1e3a8a");
-  gearSign.scale.set(0.6, 0.6, 1);
-  gearSign.position.set(-6.8, 2.3, 1.3);
-  gearSign.rotation.y = Math.PI;
+  gearSign.scale.set(0.38, 0.38, 1);
+  gearSign.position.set(-6.8, 2.12, 1.3);
+  gearSign.rotation.y = 0;
   rest.add(gearSign);
   things.push(
     { name: "Winter jacket", role: "Talvitakki · €149 (free for travellers)", kind: "gear", id: "jacket", info: "You put on a big red down jacket. Rovaniemi is −25 °C tonight.", mesh: jacketMesh },
-    { name: "Winter boots", role: "Talvisaappaat · €119 (free for travellers)", kind: "gear", id: "boots", info: "You put on felt-lined winter boots. Deep snow, no problem.", mesh: bootsMesh }
+    { name: "Winter boots", role: "Talvisaappaat · €119 (free for travellers)", kind: "gear", id: "boots", info: "You put on felt-lined winter boots. Deep snow, no problem.", mesh: bootsMesh },
+    { name: "Kirjahylly", role: "Bookshelf", kind: "thing", info: "Moomin books in five languages, a worn copy of the Kalevala and three half-finished crosswords. Someone wrote 'SISU' in every empty square.", mesh: shelf },
+    { name: "Ruokalista", role: "Today's menu", kind: "thing", info: "Today: lohikeitto (creamy salmon soup) €12.90, poronkäristys (sautéed reindeer, mash, lingonberries) €18.90. Ask Tiina at the counter.", mesh: menuStand }
   );
 
   // ---------- station platform, station building, mailbox row ----------
@@ -311,61 +510,313 @@ export function buildWorld(scene) {
     mailRow.add(d);
   }
 
-  // ---------- sauna car: benches, kiuas, steam, avanto ice bath ----------
+  // ---------- sauna car: changing room (Eco end), wash room with the avanto, the sauna ----------
   const sauna = cars[-1];
-  const plankM = mat(0xd9a066);
-  for (const [y, z, d] of [[0.45, -1.05, 1.0], [0.95, -1.45, 0.6]]) {
-    const bench = box(6.5, 0.12, d, plankM);
-    bench.position.set(-3.5, y, z);
-    const front = box(6.5, y, 0.08, plankM);
-    front.position.set(-3.5, y / 2, z + d / 2);
-    sauna.add(bench, front);
+  const plankM = mat(0xd9a066, { roughness: 0.85 });
+  const plankDarkM = mat(0xa86f3e, { roughness: 0.9 });
+  const frameM = mat(0x5b3a1e, { roughness: 0.7 });
+  // `n` boards running along x, spread across z0…z1 at height y
+  function slats(parent, cx, len, z0, z1, y, n, m, t = 0.05) {
+    const step = (z1 - z0) / n;
+    for (let k = 0; k < n; k++) {
+      const sl = box(len, t, step * 0.82, m);
+      sl.position.set(cx, y, z0 + step * (k + 0.5));
+      parent.add(sl);
+    }
   }
+  // glass partition with a doorway in the aisle
+  function partition(x) {
+    for (const [z0, z1] of [[-W / 2 + 0.06, -0.55], [0.55, W / 2 - 0.06]]) {
+      const len = z1 - z0;
+      const zc = (z0 + z1) / 2;
+      const low = box(0.08, 1.0, len, plankDarkM);
+      low.position.set(x, 0.5, zc);
+      const pane = new THREE.Mesh(new THREE.BoxGeometry(0.03, 1.3, len), glassM);
+      pane.position.set(x, 1.65, zc);
+      const top = box(0.1, 0.08, len, frameM);
+      top.position.set(x, 2.32, zc);
+      sauna.add(low, pane, top);
+      block(-1, x - 0.05, x + 0.05, z0 < 0 ? -2 : z0, z0 < 0 ? z1 : 2);
+    }
+    for (const sz of [-1, 1]) {
+      const post = box(0.1, 2.36, 0.08, frameM);
+      post.position.set(x, 1.18, sz * 0.57);
+      sauna.add(post);
+    }
+    const lintel = box(0.1, 0.1, 1.2, frameM);
+    lintel.position.set(x, 2.3, 0);
+    sauna.add(lintel);
+  }
+  partition(-2.5);
+  partition(2.5);
+
+  // --- the sauna (x −8…−2.5): duckboard floor, panelled walls, two-tier benches, kiuas
+  const SX0 = -L / 2 + 0.1, SX1 = -2.55, SLEN = SX1 - SX0, SCX = (SX0 + SX1) / 2;
+  slats(sauna, SCX, SLEN, -W / 2 + 0.08, W / 2 - 0.08, 0.016, 14, plankDarkM, 0.03);
+  const wallPanel = box(SLEN, 1.32, 0.05, plankM); // a sauna has no view: wood over the windows
+  wallPanel.position.set(SCX, 1.6, -W / 2 + 0.1);
+  sauna.add(wallPanel);
+  for (let x = SX0 + 0.3; x < SX1; x += 0.3) {
+    const groove = box(0.015, 1.3, 0.01, plankDarkM);
+    groove.position.set(x, 1.6, -W / 2 + 0.13);
+    sauna.add(groove);
+  }
+  slats(sauna, SCX, SLEN - 0.1, -1.05, -0.55, 0.5, 3, plankM); // lower bench
+  slats(sauna, SCX, SLEN - 0.1, -1.72, -1.05, 1.0, 4, plankM); // upper bench
+  const skirtLow = box(SLEN - 0.1, 0.5, 0.04, plankDarkM);
+  skirtLow.position.set(SCX, 0.25, -0.55);
+  const skirtHigh = box(SLEN - 0.1, 0.5, 0.04, plankDarkM);
+  skirtHigh.position.set(SCX, 0.75, -1.05);
+  sauna.add(skirtLow, skirtHigh);
+  for (const y of [1.3, 1.5, 1.7]) {
+    const rest_ = box(SLEN - 0.1, 0.1, 0.04, plankM);
+    rest_.position.set(SCX, y, -W / 2 + 0.15);
+    sauna.add(rest_);
+  }
+  block(-1, SX0 - 0.2, SX1, -2, -0.5);
+  // corner bench on the near side, where the saunatonttu sits
+  slats(sauna, -6.75, 2.2, 1.0, 1.72, 0.45, 4, plankM);
+  const cornerSkirt = box(2.2, 0.45, 0.04, plankDarkM);
+  cornerSkirt.position.set(-6.75, 0.225, 1.0);
+  sauna.add(cornerSkirt);
+  block(-1, -8.2, -5.6, 0.95, 2);
+  // kiuas behind a wooden guard rail
+  const KX = -4.2, KZ = 1.15;
   const kiuas = new THREE.Group();
   const stove = box(0.7, 0.8, 0.7, mat(0x27272a, { metalness: 0.6, roughness: 0.4 }));
   stove.position.y = 0.4;
   kiuas.add(stove);
-  for (let k = 0; k < 14; k++) {
-    const s = new THREE.Mesh(new THREE.DodecahedronGeometry(0.1 + Math.random() * 0.05), mat(0x57534e));
-    s.position.set((Math.random() - 0.5) * 0.55, 0.85 + Math.random() * 0.12, (Math.random() - 0.5) * 0.55);
-    kiuas.add(s);
+  for (let k = 0; k < 16; k++) {
+    const st = new THREE.Mesh(new THREE.DodecahedronGeometry(0.1 + Math.random() * 0.05), mat(0x57534e));
+    st.position.set((Math.random() - 0.5) * 0.55, 0.85 + Math.random() * 0.12, (Math.random() - 0.5) * 0.55);
+    kiuas.add(st);
   }
   const ember = new THREE.PointLight(0xff6a00, 2.5, 5);
   ember.position.y = 0.9;
   kiuas.add(ember);
-  kiuas.position.set(-0.8, 0, 1.1);
+  kiuas.position.set(KX, 0, KZ);
   sauna.add(kiuas);
-  const kiulu = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.13, 0.25, 12), mat(0x8b5a2b));
-  kiulu.position.set(-1.6, 0.13, 1.2);
+  for (const [x, z] of [[KX - 0.62, 0.6], [KX + 0.62, 0.6], [KX - 0.62, 1.7], [KX + 0.62, 1.7]]) {
+    const post = box(0.06, 0.9, 0.06, plankDarkM);
+    post.position.set(x, 0.45, z);
+    sauna.add(post);
+  }
+  const railFront = box(1.3, 0.06, 0.06, plankM);
+  railFront.position.set(KX, 0.88, 0.6);
+  sauna.add(railFront);
+  for (const sx of [-1, 1]) {
+    const railSide = box(0.06, 0.06, 1.1, plankM);
+    railSide.position.set(KX + sx * 0.62, 0.88, 1.15);
+    sauna.add(railSide);
+  }
+  block(-1, KX - 0.7, KX + 0.7, 0.55, 2);
+  const kiulu = new THREE.Group();
+  const bucket = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.13, 0.25, 14), mat(0x8b5a2b));
+  bucket.position.y = 0.13;
+  const ladle = box(0.03, 0.03, 0.5, plankDarkM);
+  ladle.position.set(0.05, 0.3, 0.1);
+  ladle.rotation.x = 0.6;
+  kiulu.add(bucket, ladle);
+  kiulu.position.set(-5.25, 0, 1.35);
   sauna.add(kiulu);
-  // steam
+  block(-1, -5.45, -5.05, 1.15, 2);
+  // warm lamp and a thermometer on the wall
+  const saunaLamp = box(0.5, 0.2, 0.08, new THREE.MeshStandardMaterial({ color: 0xffd9a0, emissive: 0xffa14a, emissiveIntensity: 1.2 }));
+  saunaLamp.position.set(-3.3, 2.05, -W / 2 + 0.16);
+  const thermo = new THREE.Mesh(new THREE.CircleGeometry(0.14, 24), new THREE.MeshStandardMaterial({ map: dialTexture() }));
+  thermo.position.set(-6.0, 2.0, -W / 2 + 0.16);
+  sauna.add(saunaLamp, thermo);
+  const saunaLight = new THREE.PointLight(0xff9a4a, 0, 7);
+  saunaLight.position.set(-5.2, 2.2, 0);
+  sauna.add(saunaLight);
+  cabinLights.push(saunaLight);
+  // steam rises from the kiuas
   const steamN = 300;
   const steamG = new THREE.BufferGeometry();
   const steamPos = new Float32Array(steamN * 3);
-  const resetSteam = (k) => { steamPos[k * 3] = -0.8 + (Math.random() - 0.5) * 0.5; steamPos[k * 3 + 1] = 1 + Math.random() * 1.6; steamPos[k * 3 + 2] = 1.1 + (Math.random() - 0.5) * 0.5; };
+  const resetSteam = (k) => { steamPos[k * 3] = KX + (Math.random() - 0.5) * 0.5; steamPos[k * 3 + 1] = 1 + Math.random() * 1.6; steamPos[k * 3 + 2] = KZ + (Math.random() - 0.5) * 0.5; };
   for (let k = 0; k < steamN; k++) resetSteam(k);
   steamG.setAttribute("position", new THREE.BufferAttribute(steamPos, 3));
   const steamM = new THREE.PointsMaterial({ color: 0xffffff, size: 0.22, transparent: true, opacity: 0.15, depthWrite: false });
   sauna.add(new THREE.Points(steamG, steamM));
   let steamBoost = 0;
-  // avanto (ice bath)
-  const tub = box(2.4, 0.5, 1.6, mat(0xe2e8f0));
-  tub.position.set(4.5, 0.25, 0.6);
-  const water = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.05, 1.4), new THREE.MeshStandardMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.85, roughness: 0.1 }));
-  water.position.set(4.5, 0.48, 0.6);
-  sauna.add(tub, water);
-  for (let k = 0; k < 6; k++) {
-    const ice = box(0.25, 0.12, 0.25, new THREE.MeshStandardMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.9 }));
-    ice.position.set(4.5 + (Math.random() - 0.5) * 1.8, 0.53, 0.6 + (Math.random() - 0.5) * 1.1);
+  // the saunatonttu, the sauna elf, on the corner bench
+  const tonttu = makeTonttu();
+  tonttu.position.set(-7.5, 0.475, 1.45);
+  tonttu.rotation.y = 0.5;
+  sauna.add(tonttu);
+
+  // --- wash room (x −2.5…2.5): tiles, showers, a bucket shower, the avanto
+  const tileM = mat(0xffffff, { map: tileTexture("#8aa0b2", "#dbe6ee", 4.9 / 0.3, (W - 0.1) / 0.3), roughness: 0.3 });
+  const washFloor = box(4.9, 0.012, W - 0.1, tileM);
+  washFloor.position.set(0, 0.008, 0);
+  const tileWall = box(4.9, 0.86, 0.03, mat(0xffffff, { map: tileTexture("#8aa0b2", "#e6eef4", 4.9 / 0.3, 3), roughness: 0.3 }));
+  tileWall.position.set(0, 0.5, -W / 2 + 0.08);
+  sauna.add(washFloor, tileWall);
+  const chromeM = mat(0xd1d5db, { metalness: 0.9, roughness: 0.2 });
+  for (const x of [-1.8, -0.8]) {
+    const pipe = box(0.04, 2.1, 0.04, chromeM);
+    pipe.position.set(x, 1.05, -1.64);
+    const arm = box(0.04, 0.04, 0.32, chromeM);
+    arm.position.set(x, 2.1, -1.5);
+    const head = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.08, 0.04, 16), chromeM);
+    head.position.set(x, 2.06, -1.34);
+    const drain = new THREE.Mesh(new THREE.CircleGeometry(0.08, 16), mat(0x374151, { metalness: 0.6 }));
+    drain.rotation.x = -Math.PI / 2;
+    drain.position.set(x, 0.016, -1.3);
+    sauna.add(pipe, arm, head, drain);
+  }
+  // ämpärisuihku: a bucket of ice water you tip over your head
+  const ampari = new THREE.Group();
+  const bracket = box(0.04, 0.04, 0.5, frameM);
+  bracket.position.set(0, 2.25, -0.25);
+  const rope = box(0.012, 0.3, 0.012, mat(0xd6c7a1));
+  rope.position.set(0, 2.08, -0.02);
+  const ampBucket = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.13, 0.24, 14, 1, true), mat(0xa86f3e, { side: THREE.DoubleSide }));
+  ampBucket.position.set(0, 1.85, 0);
+  ampBucket.rotation.z = 0.15;
+  const pull = box(0.01, 0.55, 0.01, mat(0xd6c7a1));
+  pull.position.set(0.12, 1.5, 0);
+  ampari.add(bracket, rope, ampBucket, pull);
+  ampari.position.set(0.5, 0, -1.3);
+  sauna.add(ampari);
+  // avanto plunge pool with a ladder
+  const AX = 0.9, AZ = 1.12;
+  const rimM = mat(0xd6dde4, { roughness: 0.6 });
+  for (const z of [0.6, 1.66]) {
+    const side = box(2.3, 0.5, 0.1, rimM);
+    side.position.set(AX, 0.25, z);
+    sauna.add(side);
+  }
+  for (const sx of [-1, 1]) {
+    const end = box(0.1, 0.5, 1.16, rimM);
+    end.position.set(AX + sx * 1.1, 0.25, AZ);
+    sauna.add(end);
+  }
+  const water = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.04, 0.96), new THREE.MeshStandardMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.85, roughness: 0.1 }));
+  water.position.set(AX, 0.4, AZ);
+  sauna.add(water);
+  for (let k = 0; k < 7; k++) {
+    const ice = box(0.22, 0.1, 0.22, new THREE.MeshStandardMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.9 }));
+    ice.position.set(AX + (Math.random() - 0.5) * 1.7, 0.43, AZ + (Math.random() - 0.5) * 0.7);
     ice.rotation.y = Math.random();
     sauna.add(ice);
   }
-  const towels = [0xef4444, 0x3b82f6, 0xfacc15].map((c, k) => { const t = box(0.05, 0.7, 0.4, mat(c)); t.position.set(6.6, 1.3, -1.6 + 0.02 + k * 0.001); t.position.x = 6.2 + k * 0.5; return t; });
-  sauna.add(...towels);
+  for (const x of [AX - 0.75, AX - 0.45]) {
+    const rail = box(0.03, 0.75, 0.03, chromeM);
+    rail.position.set(x, 0.55, 0.55);
+    sauna.add(rail);
+  }
+  const ladderTop = box(0.33, 0.03, 0.03, chromeM);
+  ladderTop.position.set(AX - 0.6, 0.92, 0.55);
+  sauna.add(ladderTop);
+  block(-1, AX - 1.15, AX + 1.15, 0.52, 2);
+  // a low bench with a wash bucket and soap
+  slats(sauna, -1.5, 1.6, 1.15, 1.7, 0.42, 3, plankM);
+  const washBucket = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.1, 0.18, 12), mat(0x60a5fa));
+  washBucket.position.set(-1.9, 0.54, 1.42);
+  const soap = box(0.1, 0.04, 0.06, mat(0xfde68a));
+  soap.position.set(-1.3, 0.46, 1.42);
+  sauna.add(washBucket, soap);
+  block(-1, -2.35, -0.65, 1.1, 2);
+
+  // --- changing room (x 2.5…8): lockers and bench, towel shelf, sofa, drinks fridge, plant, rug
+  const rug = box(4.6, 0.01, 1.15, mat(0xc2a878));
+  rug.position.set(5.25, 0.006, 0);
+  const rugIn = box(4.4, 0.012, 0.98, mat(0x1e5a5a, { roughness: 1 }));
+  rugIn.position.set(5.25, 0.008, 0);
+  sauna.add(rug, rugIn);
+  const lockerBody = box(2.4, 1.92, 0.4, mat(0x22473e));
+  lockerBody.position.set(6.4, 0.96, -1.55);
+  sauna.add(lockerBody);
+  for (let k = 0; k < 6; k++) {
+    const door = box(0.37, 1.86, 0.03, mat(k % 2 ? 0x2f5d50 : 0x346a5c));
+    door.position.set(5.4 + k * 0.4, 0.96, -1.34);
+    const handle = box(0.02, 0.12, 0.03, brassM);
+    handle.position.set(5.55 + k * 0.4, 1.05, -1.31);
+    const vent = box(0.22, 0.08, 0.01, mat(0x163029));
+    vent.position.set(5.4 + k * 0.4, 1.7, -1.32);
+    sauna.add(door, handle, vent);
+  }
+  slats(sauna, 6.4, 2.4, -1.28, -0.95, 0.45, 3, plankM);
+  const lockerBenchSkirt = box(2.4, 0.45, 0.04, plankDarkM);
+  lockerBenchSkirt.position.set(6.4, 0.225, -0.95);
+  sauna.add(lockerBenchSkirt);
+  block(-1, 5.15, 7.65, -2, -0.9);
+  // open shelf with stacks of folded towels
+  const towelShelf = new THREE.Group();
+  for (const sx of [-1, 1]) {
+    const sidePanel = box(0.04, 1.6, 0.42, plankDarkM);
+    sidePanel.position.set(sx * 0.98, 0.8, 0);
+    towelShelf.add(sidePanel);
+  }
+  const towelColors = [0xf8fafc, 0x93c5fd, 0xe7d3b0, 0xfca5a5];
+  for (const [k, y] of [0.05, 0.6, 1.15].entries()) {
+    const board_ = box(1.96, 0.03, 0.42, plankM);
+    board_.position.y = y;
+    towelShelf.add(board_);
+    for (let t = 0; t < 4; t++) {
+      const n = 2 + ((t + k) % 3);
+      for (let h = 0; h < n; h++) {
+        const towel = box(0.36, 0.07, 0.32, mat(towelColors[(t + h + k) % towelColors.length], { roughness: 1 }));
+        towel.position.set(-0.7 + t * 0.47, y + 0.05 + h * 0.075, 0);
+        towelShelf.add(towel);
+      }
+    }
+  }
+  towelShelf.position.set(3.8, 0, -1.52);
+  sauna.add(towelShelf);
+  block(-1, 2.75, 4.85, -2, -1.25);
+  // sofa with cushions, a side table with lonkero, a drinks fridge, a plant
+  const sofaM = mat(0x44546a, { roughness: 1 });
+  const sofaBase = box(2.2, 0.42, 0.66, sofaM);
+  sofaBase.position.set(4.2, 0.21, 1.4);
+  const sofaBack = box(2.2, 0.5, 0.16, sofaM);
+  sofaBack.position.set(4.2, 0.66, 1.66);
+  sauna.add(sofaBase, sofaBack);
+  for (const sx of [-1, 1]) {
+    const arm = box(0.16, 0.6, 0.66, sofaM);
+    arm.position.set(4.2 + sx * 1.1, 0.3, 1.4);
+    sauna.add(arm);
+  }
+  for (const [x, c] of [[3.6, 0xd4a017], [4.75, 0xb45309]]) {
+    const cushion = box(0.42, 0.38, 0.12, mat(c, { roughness: 1 }));
+    cushion.position.set(x, 0.62, 1.52);
+    cushion.rotation.x = -0.25;
+    sauna.add(cushion);
+  }
+  const sideTable = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.5, 18), plankDarkM);
+  sideTable.position.set(5.75, 0.25, 1.35);
+  sauna.add(sideTable);
+  for (const [dx, c] of [[-0.07, 0xe5e7eb], [0.08, 0xfacc15]]) {
+    const can = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.12, 10), mat(c, { metalness: 0.7, roughness: 0.3 }));
+    can.position.set(5.75 + dx, 0.56, 1.35);
+    sauna.add(can);
+  }
+  const drinksFridge = new THREE.Group();
+  const dfBody = box(0.6, 0.9, 0.55, mat(0xf1f5f9));
+  dfBody.position.y = 0.45;
+  const dfGlow = box(0.48, 0.72, 0.02, new THREE.MeshStandardMaterial({ color: 0xe0f2fe, emissive: 0xbfe6ff, emissiveIntensity: 0.7 }));
+  dfGlow.position.set(0, 0.46, -0.28);
+  drinksFridge.add(dfBody, dfGlow);
+  for (const y of [0.25, 0.55])
+    for (let k = 0; k < 3; k++) {
+      const can = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.12, 10), mat([0xe5e7eb, 0xfacc15, 0x16a34a][k], { metalness: 0.7 }));
+      can.position.set(-0.14 + k * 0.14, y + 0.06, -0.24);
+      drinksFridge.add(can);
+    }
+  drinksFridge.position.set(7.15, 0, 1.45);
+  sauna.add(drinksFridge);
+  makePlant(sauna, 2.9, 1.45, 1);
+  block(-1, 2.7, 7.6, 0.98, 2);
+
   things.push(
     { name: "Kiuas", role: "Sauna stove", kind: "loyly", info: "Löyly! You threw water on the stones. +10 sisu. Your agents keep researching while you sweat.", mesh: kiuas },
     { name: "Avanto", role: "Ice bath · 4 °C", kind: "thing", info: "The avanto. Real Finns go sauna → ice bath → sauna. Your heart rate just doubled, and so did your startup's runway (not really).", mesh: water },
-    { name: "Kiulu", role: "Sauna bucket", kind: "thing", info: "The kiulu and kauha (bucket and ladle). Never throw löyly without asking the others first. Sauna etiquette.", mesh: kiulu }
+    { name: "Kiulu", role: "Sauna bucket", kind: "thing", info: "The kiulu and kauha (bucket and ladle). Never throw löyly without asking the others first. Sauna etiquette.", mesh: kiulu },
+    { name: "Ämpärisuihku", role: "Bucket shower", kind: "thing", info: "Pull the rope and ten litres of ice water land on your head. Finns call this relaxing.", mesh: ampari },
+    { name: "Saunatonttu", role: "Sauna elf", kind: "thing", info: "The saunatonttu guards every Finnish sauna. Behave and he keeps you safe. Shout or swear in the sauna and he'll make the löyly bite (sorry, Pertti).", mesh: tonttu },
+    { name: "Saunajuomat", role: "Sauna drinks", kind: "thing", info: "Ice-cold lonkero, sauna beer and lingonberry juice. After the sauna a cold drink is basically the law.", mesh: drinksFridge }
   );
 
   // ---------- characters ----------
@@ -392,6 +843,42 @@ export function buildWorld(scene) {
   pertti.kind = "extra";
   pertti.idle = "Perkele! The coffee in the restaurant car was €4.20. In MY day it was a markka.";
   extras.push(sleeper, pertti);
+
+  // people in the sauna and the restaurant car (seated on benches, so they get their own height)
+  function seatedExtra(name, role, color, car, x, z, rotY, seatTop, idle) {
+    const a = makeActor(name, role, color, scene);
+    Object.assign(a, { kind: "extra", idle, baseY: seatTop - 0.945 });
+    a.mesh.position.set(carX(car) + x, a.baseY, z);
+    a.mesh.rotation.y = rotY;
+    extras.push(a);
+    return a;
+  }
+  seatedExtra("Kalle", "Sauna regular · 90 °C", 0xe2e8f0, -1, -6.4, -1.38, 0, 1.025, "Ahh. Heitä lisää löylyä! Throw more water on the stones, it's only 85 degrees in here.");
+  seatedExtra("Marjatta", "Sauna grandma", 0xfda4af, -1, -3.7, -0.8, 0, 0.525, "Finland has three million saunas for five million people. Now sit down, and no business talk in the sauna.");
+  seatedExtra("Aili", "Christmas trip to Lapland", 0x7c3aed, 2, -2.82, -1.25, Math.PI / 2, 0.645, "We take this train every December. Veikko orders the reindeer every single time.");
+  seatedExtra("Veikko", "Eating poronkäristys", 0x334155, 2, -1.18, -1.25, -Math.PI / 2, 0.645, "Poronkäristys! Reindeer with mashed potato and lingonberries. Best thing on this train.");
+  const jari = seatedExtra("Jari", "Reading Helsingin Sanomat", 0x0f766e, 2, -3.58, 1.25, -Math.PI / 2, 0.645, "Says here some startup lets AI agents research competitors while you ride a train. Who would pay for that? …How much is it?");
+  const paper = box(0.5, 0.34, 0.02, mat(0xe7e5e4));
+  paper.position.set(0, 1.12, 0.3);
+  paper.rotation.x = -0.35;
+  jari.mesh.add(paper);
+  // Tiina works the café counter
+  const server = makeActor("Tiina", "Server · Ravintolavaunu", 0x111827, scene);
+  const apron = box(0.34, 0.55, 0.04, mat(0xf8fafc));
+  apron.position.set(0, 0.8, 0.23);
+  const capTop = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.21, 0.08, 16), mat(0x7f1d1d));
+  capTop.position.y = 1.66;
+  const brim = box(0.2, 0.02, 0.14, mat(0x7f1d1d));
+  brim.position.set(0, 1.63, 0.2);
+  const tray = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.02, 16), steelM);
+  tray.position.set(0.2, 1.08, 0.28);
+  const trayCup = new THREE.Mesh(cupG, whiteM);
+  trayCup.position.set(0.2, 1.13, 0.28);
+  server.mesh.add(apron, capTop, brim, tray, trayCup);
+  Object.assign(server, { kind: "staff", baseY: 0, idle: "Tervetuloa! Coffee, korvapuusti, glögi? Everything on the counter is free for judges today. Don't tell Pertti." });
+  server.mesh.position.set(carX(2) + 6.0, 0, 0.5);
+  server.mesh.rotation.y = -Math.PI / 2;
+  extras.push(server);
 
   function takeSeat(car, z, n) {
     const s = seats.filter((q) => q.car === car && q.z === z)[n] || seats.find((q) => q.car === car && !q.taken);
@@ -600,7 +1087,7 @@ export function buildWorld(scene) {
     let bestD = 1.7;
     for (const c of cands) {
       const p = c.mesh.getWorldPosition(new THREE.Vector3());
-      const d = Math.hypot(p.x - player.position.x, p.z - player.position.z);
+      const d = Math.hypot(p.x - player.position.x, p.z - player.position.z) - (c.kind === "staff" ? 1.0 : 0);
       if (d < bestD) { best = c; bestD = d; }
     }
     return best;
@@ -616,7 +1103,9 @@ export function buildWorld(scene) {
     const wide = x > carX(2) - L / 2 || x < carX(-1) + L / 2;
     const inGap = [-1, 0, 1].some((i) => Math.abs(x - (carX(i) + L / 2 + GAP / 2)) < GAP / 2 + 0.2);
     const zLim = inGap ? 0.35 : wide ? 1.4 : 0.42;
-    return Math.abs(z) <= zLim;
+    if (Math.abs(z) > zLim) return false;
+    for (const b of blockers) if (x > b.x0 - 0.22 && x < b.x1 + 0.22 && z > b.z0 - 0.22 && z < b.z1 + 0.22) return false;
+    return true;
   }
   function canStand(x, z) {
     if (insideOk(x, z)) return true;
@@ -755,7 +1244,10 @@ export function buildWorld(scene) {
       stepWalker(a, dt, time);
       a.mesh.position.y = a.sitting ? -0.3 : 0;
     }
-    for (const a of extras) a.mesh.position.y = -0.3;
+    for (const a of extras) a.mesh.position.y = a.baseY ?? -0.3;
+    // Tiina drifts between the till and the coffee machine
+    server.mesh.position.z = 0.25 + Math.sin(time * 0.35) * 0.5;
+    walkAnim(server.mesh, time * 0.5);
     sleeper.mesh.rotation.z = 0.35 + Math.sin(time * 1.2) * 0.04;
     if (!conductor.target) {
       conductor.mesh.position.x += conductorDir * 1.2 * dt;
@@ -811,7 +1303,7 @@ export function buildWorld(scene) {
   }
 
   const world = {
-    player, agents, passengers, conductor, pertti, sleeper, things, tier: "eco",
+    player, agents, passengers, conductor, pertti, sleeper, server, extras, things, tier: "eco",
     seatPlayer, setupAgents, setupPassengers, nearestInteractable, update, followCamera,
     attachThingLabels: (fn) => { for (const f of [...things, ...extras]) fn(f); },
     setSpeed: (s) => (speedTarget = s),
@@ -933,7 +1425,7 @@ function buildFoods(rest) {
   ];
   return defs.map((d, i) => {
     const m = d.make();
-    m.position.set(1.2 + i * 0.6, 1.18, -1.15);
+    m.position.set(4.86 + (i % 2) * 0.28, 1.14, -1.55 + i * 0.24);
     rest.add(m);
     return { name: d.name, info: d.info, kind: "food", role: "Ravintolavaunu", mesh: m };
   });
@@ -960,4 +1452,117 @@ function noiseTexture(spots, maxR, tile) {
   t.repeat.set(1 / tile, 1 / tile);
   t.anisotropy = 4;
   return t;
+}
+
+// Red-and-white checked tablecloth.
+function checkerTexture(a, b) {
+  const c = document.createElement("canvas");
+  c.width = c.height = 64;
+  const x = c.getContext("2d");
+  for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) { x.fillStyle = (i + j) % 2 ? a : b; x.fillRect(i * 8, j * 8, 8, 8); }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.magFilter = THREE.NearestFilter;
+  return t;
+}
+
+// One square tile with grout, repeated rx × ry times over a face.
+function tileTexture(grout, tile, rx, ry) {
+  const c = document.createElement("canvas");
+  c.width = c.height = 64;
+  const x = c.getContext("2d");
+  x.fillStyle = grout;
+  x.fillRect(0, 0, 64, 64);
+  x.fillStyle = tile;
+  x.fillRect(2, 2, 60, 60);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(rx, ry);
+  t.anisotropy = 4;
+  return t;
+}
+
+// Chalkboard menu.
+function chalkTexture(lines) {
+  const c = document.createElement("canvas");
+  c.width = 512;
+  c.height = 320;
+  const x = c.getContext("2d");
+  x.fillStyle = "#4a2c1a";
+  x.fillRect(0, 0, 512, 320);
+  x.fillStyle = "#1f2a24";
+  x.fillRect(14, 14, 484, 292);
+  x.fillStyle = "#f5f0e6";
+  x.textAlign = "center";
+  x.font = "bold 40px Georgia, serif";
+  x.fillText(lines[0], 256, 68);
+  x.font = "30px Georgia, serif";
+  lines.slice(1).forEach((l, i) => x.fillText(l, 256, 124 + i * 46));
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+// Sauna thermometer dial reading about 90 °C.
+function dialTexture() {
+  const c = document.createElement("canvas");
+  c.width = c.height = 128;
+  const x = c.getContext("2d");
+  x.fillStyle = "#5b3a1e";
+  x.beginPath(); x.arc(64, 64, 64, 0, Math.PI * 2); x.fill();
+  x.fillStyle = "#f8f4ea";
+  x.beginPath(); x.arc(64, 64, 54, 0, Math.PI * 2); x.fill();
+  x.strokeStyle = "#1f2937";
+  x.lineWidth = 3;
+  for (let k = 0; k <= 10; k++) {
+    const a = Math.PI * 0.75 + (k / 10) * Math.PI * 1.5;
+    x.beginPath(); x.moveTo(64 + Math.cos(a) * 44, 64 + Math.sin(a) * 44); x.lineTo(64 + Math.cos(a) * 52, 64 + Math.sin(a) * 52); x.stroke();
+  }
+  const a = Math.PI * 0.75 + 0.75 * Math.PI * 1.5;
+  x.strokeStyle = "#dc2626";
+  x.lineWidth = 4;
+  x.beginPath(); x.moveTo(64, 64); x.lineTo(64 + Math.cos(a) * 42, 64 + Math.sin(a) * 42); x.stroke();
+  x.fillStyle = "#1f2937";
+  x.font = "bold 20px system-ui";
+  x.textAlign = "center";
+  x.fillText("90°", 64, 100);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+// Potted plant with a few leafy clumps.
+function makePlant(parent, x, z, s = 1) {
+  const g = new THREE.Group();
+  const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.15, 0.35, 14), mat(0xb45309));
+  pot.position.y = 0.175;
+  g.add(pot);
+  const leafM = mat(0x2f6b3a, { roughness: 0.9 });
+  for (let k = 0; k < 6; k++) {
+    const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.16 + Math.random() * 0.08, 8, 6), leafM);
+    leaf.position.set((Math.random() - 0.5) * 0.3, 0.5 + Math.random() * 0.45, (Math.random() - 0.5) * 0.3);
+    g.add(leaf);
+  }
+  g.scale.setScalar(s);
+  g.position.set(x, 0, z);
+  parent.add(g);
+  return g;
+}
+
+// The saunatonttu: grey coat, white beard, tall red hat.
+function makeTonttu() {
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.11, 0.2, 12), mat(0x6b7280));
+  body.position.y = 0.1;
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.07, 12, 10), mat(0xf2c9a0));
+  head.position.y = 0.26;
+  const beard = new THREE.Mesh(new THREE.ConeGeometry(0.065, 0.14, 12), mat(0xf8fafc));
+  beard.rotation.x = Math.PI;
+  beard.position.set(0, 0.2, 0.04);
+  const hat = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.24, 12), mat(0xdc2626));
+  hat.position.y = 0.42;
+  hat.rotation.z = 0.15;
+  g.add(body, head, beard, hat);
+  return g;
 }
