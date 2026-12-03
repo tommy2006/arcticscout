@@ -50,55 +50,87 @@ let pendingQuestion = null;
 let disrupted = false;
 let soundOn = true;
 
-// ---------- voice (browser text-to-speech) ----------
+// ---------- voice: ElevenLabs narration through our server, browser speech as fallback ----------
 // One voice at a time. Conductor announcements win: they cut off chatter and replace any
-// announcement still waiting, so nothing piles up and plays late. Chatter ("Perkele!", "Löylyä!")
-// only plays when nothing else is being said, otherwise it's dropped.
-const voice = { queue: [], current: null, startedAt: 0 };
+// announcement still waiting, so nothing piles up and plays late. Chatter only plays when
+// nothing else is being said, otherwise it's dropped.
+const voice = { queue: [], current: null, startedAt: 0, ttsBroken: false };
 function playNextLine() {
   if (voice.current || !voice.queue.length) return;
   const line = voice.queue.shift();
-  const u = new SpeechSynthesisUtterance(line.text);
-  u.lang = line.lang;
-  u.rate = line.lang.startsWith("fi") ? 0.95 : 1.05;
-  const v = speechSynthesis.getVoices().find((x) => x.lang?.startsWith(line.lang.slice(0, 2)));
-  if (v) u.voice = v;
+  const token = {};
+  voice.current = { ...line, token };
+  voice.startedAt = performance.now();
   const done = () => {
-    if (voice.current?.u !== u) return;
+    if (voice.current?.token !== token) return;
     voice.current = null;
     playNextLine();
   };
+  if (!config?.tts || voice.ttsBroken) return browserSpeak(line, done);
+  fetch("/api/tts", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text: line.text, who: line.kind === "announce" ? "conductor" : "chatter" }),
+  })
+    .then((r) => {
+      if (!r.ok) throw new Error(`TTS ${r.status}`);
+      return r.blob();
+    })
+    .then((blob) => {
+      if (voice.current?.token !== token) return; // cut off while it was loading
+      const audio = new Audio(URL.createObjectURL(blob));
+      voice.current.audio = audio;
+      audio.onended = audio.onerror = () => {
+        URL.revokeObjectURL(audio.src);
+        done();
+      };
+      audio.play().catch(done);
+    })
+    .catch((e) => {
+      console.warn("[voice] ElevenLabs unavailable, using the browser voice:", e.message);
+      voice.ttsBroken = true;
+      if (voice.current?.token === token) browserSpeak(line, done);
+    });
+}
+function browserSpeak(line, done) {
+  if (!("speechSynthesis" in window)) return done();
+  const u = new SpeechSynthesisUtterance(line.text);
+  u.lang = "en-GB";
+  u.rate = 1.05;
+  const v = speechSynthesis.getVoices().find((x) => x.lang?.startsWith("en"));
+  if (v) u.voice = v;
   u.onend = u.onerror = done;
-  voice.current = { ...line, u };
-  voice.startedAt = performance.now();
   speechSynthesis.speak(u);
+}
+// stop whatever is playing right now (its done-callback is ignored because `current` changes)
+function cutCurrent() {
+  const c = voice.current;
+  voice.current = null;
+  c?.audio?.pause();
+  if ("speechSynthesis" in window) speechSynthesis.cancel();
 }
 function stopVoice() {
   voice.queue.length = 0;
-  voice.current = null;
-  if ("speechSynthesis" in window) speechSynthesis.cancel();
+  cutCurrent();
 }
 function voiceOk() {
-  if (!soundOn || !("speechSynthesis" in window) || document.hidden) return false;
-  // some browsers never fire onend for a cancelled or very long line: don't stay stuck on it
-  if (voice.current && performance.now() - voice.startedAt > 20000) voice.current = null;
+  if (!soundOn || document.hidden) return false;
+  // never stay stuck on a line whose end event got lost
+  if (voice.current && performance.now() - voice.startedAt > 25000) cutCurrent();
   return true;
 }
 // Ambient line: plays only if the voice is free.
-function speak(text, lang = "en-GB") {
+function speak(text) {
   if (!voiceOk() || voice.current || voice.queue.length) return;
-  voice.queue.push({ text, lang, kind: "chatter" });
+  voice.queue.push({ text, kind: "chatter" });
   playNextLine();
 }
-// Conductor announcement (Finnish, then English): interrupts chatter, replaces older waiting announcements.
-function announce(fi, en) {
-  say(world.conductor, en);
+// Conductor announcement: interrupts chatter, replaces an older announcement that hasn't started.
+function announce(text) {
+  say(world.conductor, text);
   if (!voiceOk()) return;
-  voice.queue = [{ text: fi, lang: "fi-FI", kind: "announce" }, { text: en, lang: "en-GB", kind: "announce" }];
-  if (voice.current?.kind === "chatter") {
-    voice.current = null;
-    speechSynthesis.cancel();
-  }
+  voice.queue = [{ text, kind: "announce" }];
+  if (voice.current?.kind === "chatter") cutCurrent();
   playNextLine();
 }
 $("sound").onclick = () => {
@@ -182,7 +214,7 @@ async function initOffice() {
       config = await api("/api/config");
       break;
     } catch {
-      $("office-error").textContent = "Liikennehäiriö: can't reach the station server. Retrying…";
+      $("office-error").textContent = "Can't reach the station server. Retrying…";
       $("office-error").classList.remove("hidden");
       await wait(Math.min(5000, 1000 * (i + 1)));
     }
@@ -231,7 +263,7 @@ async function buy(tier, judgePass, btn) {
     }
     board(r.id, tier, idea);
   } catch (e) {
-    err.textContent = e.status ? e.message : "Liikennehäiriö: no connection to the station. Check your internet and try again.";
+    err.textContent = e.status ? e.message : "No connection to the station. Check your internet and try again.";
     err.classList.remove("hidden");
   } finally {
     btn.disabled = false;
@@ -278,9 +310,9 @@ function board(id, tier, idea) {
   world.setDoors(true);
   world.setSpeed(0);
   world.placeOnPlatform(tier);
-  world.conductor.label ||= nameTag(world.conductor, `Konduktööri <small>Conductor</small>`);
-  feed("Konduktööri", "Your train is boarding on track 9. Walk in through the glowing yellow door.", "question");
-  announce("Juna Rovaniemelle lähtee raiteelta yhdeksän.", "The train to Rovaniemi is boarding on track nine. It's minus twenty-five in Lapland, so grab a jacket and boots in the restaurant car.");
+  world.conductor.label ||= nameTag(world.conductor, `Conductor`);
+  feed("Conductor", "Your train is boarding on track 9. Walk in through the glowing yellow door.", "question");
+  announce("The train to Rovaniemi is boarding on track nine. It's minus twenty-five in Lapland, so grab a jacket and boots in the restaurant car.");
   poll();
   scheduleEasterEggs();
 }
@@ -291,7 +323,8 @@ function departIfBoarded() {
   ridingSince = performance.now();
   world.setDoors(false);
   if (!disrupted) world.setSpeed(1);
-  announce("Hyvää matkaa! Seuraava pysäkki Rovaniemi.", `Doors closing. Next stop Rovaniemi, in about ${Math.round(config.ride.expected[journey.tier] / 60) || 1} minutes. Your agents are already at work.`);
+  const mins = Math.round(config.ride.expected[journey.tier] / 60) || 1;
+  announce(`Doors closing. Next stop Rovaniemi, in about ${mins} minute${mins === 1 ? "" : "s"}. Your agents are already at work.`);
   if (pendingQuestion) setTimeout(() => !dialog && pendingQuestion && askQuestion(pendingQuestion), 2500);
 }
 
@@ -301,9 +334,9 @@ function arriveAtStation() {
   world.setStation("rovaniemi");
   world.setDoors(true);
   if (dialog) closeDialog();
-  announce("Rovaniemi. Pääteasema.", "Rovaniemi, final stop. Your report is in the glowing mailbox by the road. Dress warm!");
-  feed("Konduktööri", "Rovaniemi! Step out through the yellow door and get your report from your mailbox by the road (press E or O).", "done");
-  if (world.gear.size < 2) feed("Konduktööri", "It's −25 °C and you're missing winter gear. You'll be slow and shivering out there.", "warn");
+  announce("Rovaniemi, final stop. Your report is in the glowing mailbox by the road. Dress warm!");
+  feed("Conductor", "Rovaniemi! Step out through the yellow door and get your report from your mailbox by the road (press E or O).", "done");
+  if (world.gear.size < 2) feed("Conductor", "It's −25 °C and you're missing winter gear. You'll be slow and shivering out there.", "warn");
   setTimeout(() => journey?.phase === "arrived" && $("skip-walk").classList.remove("hidden"), 30000);
 }
 
@@ -376,23 +409,22 @@ function startDisruption(msg) {
   if (disrupted) return;
   disrupted = true;
   trainSpeed(0);
-  $("disruption-text").textContent = msg || "Liikennehäiriö: we lost the connection. The train has stopped. Reconnecting…";
+  $("disruption-text").textContent = msg || "We lost the connection. The train has stopped. Reconnecting…";
   $("disruption").classList.remove("hidden");
-  announce("Hyvät matkustajat, liikennehäiriö.", "Dear passengers, we have a traffic disruption. We'll continue as soon as the line is clear.");
+  announce("Dear passengers, we have a traffic disruption. We'll continue as soon as the line is clear.");
 }
 function endDisruption() {
   if (!disrupted) return;
   disrupted = false;
   trainSpeed(1);
   $("disruption").classList.add("hidden");
-  announce("Matka jatkuu.", "The line is clear. We narrowly escaped that one! Continuing north.");
+  announce("The line is clear. We narrowly escaped that one! Continuing north.");
 }
 function flashDisruption(text) {
   if (disrupted) return;
   trainSpeed(0.15);
   $("disruption-text").textContent = text;
   $("disruption").classList.remove("hidden");
-  speak("Liikennehäiriö!", "fi-FI");
   setTimeout(() => { if (!disrupted) { trainSpeed(1); $("disruption").classList.add("hidden"); } }, 6000);
 }
 addEventListener("offline", () => journey && !journey.done && startDisruption("You're offline. The train has stopped until the connection is back."));
@@ -443,7 +475,7 @@ async function sendChat(text) {
     const p = journey.personas.find((x) => x.id === a.key);
     if (p) Object.assign(p, { interest: r.interest, wouldPay: r.wouldPay, talked: true });
   } catch (e) {
-    $("dialog-text").innerHTML += `<br><i>(${escapeHtml(e.status ? e.message : "Liikennehäiriö: the message didn't get through")})</i>`;
+    $("dialog-text").innerHTML += `<br><i>(${escapeHtml(e.status ? e.message : "The message didn't get through")})</i>`;
   } finally {
     $("dialog-send").disabled = false;
     $("dialog-input").focus();
@@ -470,7 +502,7 @@ function closeDialog() {
   dialog = null;
   if (d?.mode === "chat" && d.actor.returnToSeat) {
     if (d.actor.bubble) { d.actor.mesh.remove(d.actor.bubble); d.actor.bubble = null; }
-    say(d.actor, "Hyvää matkaa!");
+    say(d.actor, "Have a good trip!");
     d.actor.returnToSeat();
   }
   if (pendingQuestion) setTimeout(() => !dialog && askQuestion(pendingQuestion), 1500);
@@ -486,7 +518,7 @@ async function answer(text) {
   } catch {}
   if (a) {
     if (a.bubble) { a.mesh.remove(a.bubble); a.bubble = null; }
-    say(a, text ? "Kiitos! That helps." : "Okay, I'll assume.");
+    say(a, text ? "Thanks, that helps." : "Okay, I'll assume.");
     a.returnToSeat();
   }
 }
@@ -527,12 +559,11 @@ addEventListener("keydown", (e) => {
   }
   if (near.kind === "loyly") {
     world.loyly();
-    speak("Löylyä!", "fi-FI");
   }
   let line = near.info || near.lastLine || near.idle || "Hei!";
   if (near.kind === "conductor" && journey.tier !== "plus")
-    line = "Lippu, kiitos! Psst: in Extra Plus the agents ask you questions, check how competitor prices changed, and build your landing page. Upgrade after this ride.";
-  if (near === world.pertti) speak("Perkele!", "fi-FI");
+    line = "Tickets, please! Psst: in Extra Plus the agents ask you questions, check how competitor prices changed, and build your landing page. Upgrade after this ride.";
+  if (near === world.pertti) speak("Unbelievable!");
   openDialog(near, line, "info");
 });
 addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
@@ -544,9 +575,9 @@ function scheduleEasterEggs() {
     if (!dialog) {
       const r = Math.random();
       if (r < 0.5) {
-        say(world.pertti, "PERKELE!");
+        say(world.pertti, "Unbelievable!");
         // only audible when you're actually near him
-        if (world.pertti.mesh.position.distanceTo(world.player.position) < 8) speak("Perkele!", "fi-FI");
+        if (world.pertti.mesh.position.distanceTo(world.player.position) < 8) speak("Unbelievable!");
       }
       else if (r < 0.8) say(world.sleeper, "Zzz… zzz… is this Oulu?");
       else say(world.pertti, "Who opened the window? It's minus twenty-five!");
@@ -556,10 +587,10 @@ function scheduleEasterEggs() {
   setTimeout(tick, 18000);
   // Tiina calls out from the café counter now and then
   const SERVER_LINES = [
-    "Kahvia? Fresh coffee, €4.20. Yes Pertti, still €4.20.",
-    "Karjalanpiirakat just came out of the oven!",
-    "Glögi with almonds and raisins, perfect before −25 °C.",
-    "Today's special: poronkäristys, reindeer with lingonberries.",
+    "Coffee? Fresh pot, €4.20. Yes Pertti, still €4.20.",
+    "Karelian pies just came out of the oven!",
+    "Mulled wine with almonds and raisins, perfect before −25 °C.",
+    "Today's special: reindeer stew with lingonberries.",
   ];
   const serverTick = () => {
     if (!journey || journey.done) return;
@@ -599,7 +630,7 @@ function openMailbox() {
   updateLabels(null);
   $("frost").style.opacity = 0;
   if (dialog) closeDialog();
-  speak("Tervetuloa Lappiin!", "fi-FI");
+  speak("Welcome to Lapland!");
   $("report").classList.remove("hidden");
   $("report-body").innerHTML = renderReport(journey, config);
   const launch = $("launch-pricing");
@@ -707,7 +738,7 @@ function updateMap(p) {
   for (const [n, t] of STOPS.slice(1, 3))
     if (p >= t && !journey.announced[n]) {
       journey.announced[n] = true;
-      announce(`Ohitamme ${n === "Oulu" ? "Oulun" : "Tampereen"}.`, `We're passing ${n}. ${n === "Oulu" ? "Snow ahead, Lapland is close." : "Next: the long stretch north."}`);
+      announce(`We're passing ${n}. ${n === "Oulu" ? "Snow ahead, Lapland is close." : "Next: the long stretch north."}`);
     }
 }
 
@@ -727,7 +758,7 @@ function tick() {
     if (near && near !== lastHint) {
       lastHint = near;
       const verb =
-        near.kind === "food" || near.kind === "thing" ? "Look at" : near.kind === "loyly" ? "Throw löyly on the" : near.kind === "gear" ? "Put on the" : near.kind === "mailbox" ? "Open" : "Talk to";
+        near.kind === "food" || near.kind === "thing" ? "Look at" : near.kind === "loyly" ? "Use the" : near.kind === "gear" ? "Put on the" : near.kind === "mailbox" ? "Open" : "Talk to";
       $("hint").innerHTML = `<kbd>E</kbd> ${verb} <b>${escapeHtml(near.name)}</b>`;
     }
     if (!near) lastHint = null;

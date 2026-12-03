@@ -39,7 +39,7 @@ The class names are the real VR (Finnish railways) classes.
 - **Four carriages:** sauna & avanto (throw löyly on the kiuas, look at the ice bath), Eco, Extra / Extra Plus, and the restaurant car with Finnish food (karjalanpiirakka, korvapuusti, salmiakki, Fazer Blue, glögi, ruisreikäleipä, leipäjuusto with cloudberry jam, lonkero).
 - **The journey is the progress bar.** The landscape turns from green to snow to polar night with aurora, and the minimap shows the train moving up Finland past Tampere and Oulu and over the Arctic Circle. The ride follows the real research: it never arrives before the report is ready.
 - **Train disruptions.** If the connection drops or an API fails, the train stops, a *LIIKENNEHÄIRIÖ* (traffic disruption) banner appears and the conductor announces it. Then it continues north.
-- **The conductor speaks** (browser text-to-speech, Finnish and English; 🔊 toggles it).
+- **The conductor speaks** (ElevenLabs narration, or the browser voice without a key; 🔊 toggles it).
 - Easter eggs: a sleeping passenger, a grumpy regular, and more.
 
 ## Run it locally
@@ -62,6 +62,7 @@ Controls: **WASD / arrows** to walk, **E** to talk or interact, **O** to open yo
 | `KEENABLE_API_KEY` | Higher limits and Time Machine | Uses Keenable's keyless public endpoints (1,000 requests/hour) |
 | `CREEM_API_KEY` | Paid tickets and "Launch in CREEM" | Paid classes are available through the **Judge pass** button only |
 | `CREEM_PRODUCT_COMFORT`, `CREEM_PRODUCT_PLUS` | The two ticket products | Run `npm run creem:setup` to create them in your CREEM test store |
+| `ELEVENLABS_API_KEY` | Conductor and passenger voices (ElevenLabs, model `eleven_flash_v2_5`; pick voices with `ELEVENLABS_VOICE_CONDUCTOR` / `ELEVENLABS_VOICE_CHATTER`) | The browser's built-in voice is used |
 
 **Getting a CREEM test key with no signup:** `curl -X POST https://test-api.creem.io/v1/sandboxes -H "User-Agent: arctic-scout"` returns a `creem_test_` key for a sandbox store (valid 7 days; claim it at creem.io/claim to keep it). Put it in `CREEM_API_KEY`, then run `npm run creem:setup`.
 

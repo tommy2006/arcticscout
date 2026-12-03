@@ -6,6 +6,7 @@ import * as creem from "./creem.js";
 import * as llm from "./llm.js";
 import * as keenable from "./keenable.js";
 import * as passengers from "./passengers.js";
+import * as tts from "./tts.js";
 import { landingPage } from "./landing.js";
 import fs from "node:fs";
 import pathLib from "node:path";
@@ -75,6 +76,7 @@ app.get("/api/config", (_req, res) =>
     models: llm.MODEL,
     creem: creem.enabled() && Boolean(creem.TIER_PRODUCT().plus),
     llm: llm.enabled(),
+    tts: tts.enabled(),
     keenableKeyed: Boolean(process.env.KEENABLE_API_KEY),
     judgePass: judgePassOn(),
     productName: process.env.PRODUCT_NAME || "Arctic Scout",
@@ -216,6 +218,21 @@ app.post("/api/journeys/:id/landing", async (req, res) => {
   }
 });
 
+// Narration: text in, ElevenLabs MP3 out. 501 when no key is set, so the browser uses its own voice.
+app.post("/api/tts", async (req, res) => {
+  if (!tts.enabled()) return res.status(501).json({ error: "ElevenLabs is not configured" });
+  const text = String(req.body.text || "").trim().slice(0, 300);
+  if (!text) return res.status(400).json({ error: "No text" });
+  if (!tts.allow(req.ip)) return res.status(429).json({ error: "Too many voice lines, slow down" });
+  try {
+    const audio = await tts.speech(text, req.body.who === "chatter" ? "chatter" : "conductor");
+    res.set("Content-Type", "audio/mpeg").send(audio);
+  } catch (e) {
+    console.warn("[tts]", e.message);
+    res.status(502).json({ error: e.message });
+  }
+});
+
 app.get("/api/stats", (_req, res) => res.json({ keenable: keenable.stats, journeys: jobs.size }));
 
 // Production: serve the built game from the same service (npm run build first)
@@ -228,6 +245,6 @@ if (fs.existsSync(dist)) {
 const port = Number(process.env.API_PORT || process.env.PORT || 8787);
 app.listen(port, () =>
   console.log(
-    `${process.env.PRODUCT_NAME || "Arctic Scout"} API on :${port} | Claude: ${llm.enabled() ? "on" : "OFF"} | CREEM: ${creem.enabled() ? "on" : "OFF"} | Keenable: ${process.env.KEENABLE_API_KEY ? "keyed" : "keyless"}`
+    `${process.env.PRODUCT_NAME || "Arctic Scout"} API on :${port} | Claude: ${llm.enabled() ? "on" : "OFF"} | CREEM: ${creem.enabled() ? "on" : "OFF"} | Keenable: ${process.env.KEENABLE_API_KEY ? "keyed" : "keyless"} | ElevenLabs: ${tts.enabled() ? "on" : "OFF"}`
   )
 );

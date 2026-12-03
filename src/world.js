@@ -14,7 +14,7 @@ const GROUND_Y = -2.2;
 const RAIL_TOP = -1.47;
 const GAUGE = 1.524; // Finnish broad gauge
 const SIDING_Z = -8.5; // the second track, visible through the windows
-const CARS = { "-1": ["Sauna · Avanto", "#7c4a1e"], 0: ["Eco", "#2f9e44"], 1: ["Extra · Extra Plus", "#c9a227"], 2: ["Ravintolavaunu", "#b45309"] };
+const CARS = { "-1": ["Sauna", "#7c4a1e"], 0: ["Eco", "#2f9e44"], 1: ["Extra", "#c9a227"], 2: ["Restaurant", "#b45309"] };
 
 const mat = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.8, ...extra });
 const box = (w, h, d, m) => { const g = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); g.castShadow = g.receiveShadow = true; return g; };
@@ -351,7 +351,7 @@ export function buildWorld(scene) {
   const menuStand = new THREE.Group();
   const board = new THREE.Mesh(
     new THREE.PlaneGeometry(0.62, 0.85),
-    new THREE.MeshStandardMaterial({ map: chalkTexture(["RUOKALISTA", "Lohikeitto 12,90", "Poronkäristys 18,90", "Karjalanpiirakka 2,50", "Glögi 3,50"]), side: THREE.DoubleSide })
+    new THREE.MeshStandardMaterial({ map: chalkTexture(["MENU", "Salmon soup €12.90", "Reindeer stew €18.90", "Karelian pie €2.50", "Mulled wine €3.50"]), side: THREE.DoubleSide })
   );
   board.position.y = 0.75;
   board.rotation.x = -0.12;
@@ -425,7 +425,7 @@ export function buildWorld(scene) {
     }
   const kitchenMenu = new THREE.Mesh(
     new THREE.PlaneGeometry(1.3, 0.72),
-    new THREE.MeshStandardMaterial({ map: chalkTexture(["KAHVILA · CAFÉ", "Kahvi 4,20", "Korvapuusti 3,20", "Leipäjuusto 5,00", "Lonkero 4,90"]) })
+    new THREE.MeshStandardMaterial({ map: chalkTexture(["CAFÉ", "Coffee €4.20", "Cinnamon bun €3.20", "Squeaky cheese €5.00", "Long drink €4.90"]) })
   );
   kitchenMenu.position.set(7.2, 1.85, -1.66);
   rest.add(kitchenMenu);
@@ -453,16 +453,16 @@ export function buildWorld(scene) {
   rack.position.set(-6.8, 0, 1.3);
   rest.add(rack);
   block(2, -7.55, -6.05, 0.95, 2);
-  const gearSign = makeSign("Talvivarusteet · Winter gear", "#1e3a8a");
+  const gearSign = makeSign("Winter gear", "#1e3a8a");
   gearSign.scale.set(0.38, 0.38, 1);
   gearSign.position.set(-6.8, 2.12, 1.3);
   gearSign.rotation.y = 0;
   rest.add(gearSign);
   things.push(
-    { name: "Winter jacket", role: "Talvitakki · €149 (free for travellers)", kind: "gear", id: "jacket", info: "You put on a big red down jacket. Rovaniemi is −25 °C tonight.", mesh: jacketMesh },
-    { name: "Winter boots", role: "Talvisaappaat · €119 (free for travellers)", kind: "gear", id: "boots", info: "You put on felt-lined winter boots. Deep snow, no problem.", mesh: bootsMesh },
-    { name: "Kirjahylly", role: "Bookshelf", kind: "thing", info: "Moomin books in five languages, a worn copy of the Kalevala and three half-finished crosswords. Someone wrote 'SISU' in every empty square.", mesh: shelf },
-    { name: "Ruokalista", role: "Today's menu", kind: "thing", info: "Today: lohikeitto (creamy salmon soup) €12.90, poronkäristys (sautéed reindeer, mash, lingonberries) €18.90. Ask Tiina at the counter.", mesh: menuStand }
+    { name: "Winter jacket", role: "Free for travellers", kind: "gear", id: "jacket", info: "You put on a big red down jacket. Rovaniemi is −25 °C tonight.", mesh: jacketMesh },
+    { name: "Winter boots", role: "Free for travellers", kind: "gear", id: "boots", info: "You put on felt-lined winter boots. Deep snow, no problem.", mesh: bootsMesh },
+    { name: "Bookshelf", role: "Books and games", kind: "thing", info: "Moomin books in five languages, a worn travel guide to Lapland and three half-finished crosswords.", mesh: shelf },
+    { name: "Menu", role: "Today's specials", kind: "thing", info: "Today: creamy salmon soup €12.90, and reindeer stew with mashed potato and lingonberries €18.90. Ask Tiina at the counter.", mesh: menuStand }
   );
 
   // ---------- station platform, station building, mailbox row ----------
@@ -495,7 +495,7 @@ export function buildWorld(scene) {
   const platSignPost = box(0.12, 2.4, 0.12, mat(0x1f2937));
   platSignPost.position.set(carX(0) + 3, 1.2, PLAT_Z0 + 3);
   scene.add(platSignPost);
-  let platSign = makeSign("Helsinki · Helsingfors", "#2f9e44");
+  let platSign = makeSign("Helsinki", "#2f9e44");
   platSign.position.set(carX(0) + 3, 2.55, PLAT_Z0 + 3);
   scene.add(platSign);
 
@@ -532,7 +532,7 @@ export function buildWorld(scene) {
     }
     mb.position.set(carX(1) - 2 + (k - MINE) * 0.9, 0, PLAT_Z1 - 1.5);
     mailRow.add(mb);
-    mailboxes.push({ name: mine ? "Your mailbox" : fam, role: mine ? "Your report is inside" : "Postilaatikko", kind: mine ? "mailbox" : "thing", info: `The ${fam} family's mailbox. Not yours. Finns trust each other's mailboxes, so don't open it.`, mesh: mb, family: fam });
+    mailboxes.push({ name: mine ? "Your mailbox" : fam, role: mine ? "Your report is inside" : "Mailbox", kind: mine ? "mailbox" : "thing", info: `The ${fam} family's mailbox. Not yours. Finns trust each other's mailboxes, so don't open it.`, mesh: mb, family: fam });
   });
   // snow drifts along the road
   const driftM = mat(0xffffff, { roughness: 1 });
@@ -845,12 +845,12 @@ export function buildWorld(scene) {
   block(-1, 2.7, 7.6, 0.98, 2);
 
   things.push(
-    { name: "Kiuas", role: "Sauna stove", kind: "loyly", info: "Löyly! You threw water on the stones. +10 sisu. Your agents keep researching while you sweat.", mesh: kiuas },
-    { name: "Avanto", role: "Ice bath · 4 °C", kind: "thing", info: "The avanto. Real Finns go sauna → ice bath → sauna. Your heart rate just doubled, and so did your startup's runway (not really).", mesh: water },
-    { name: "Kiulu", role: "Sauna bucket", kind: "thing", info: "The kiulu and kauha (bucket and ladle). Never throw löyly without asking the others first. Sauna etiquette.", mesh: kiulu },
-    { name: "Ämpärisuihku", role: "Bucket shower", kind: "thing", info: "Pull the rope and ten litres of ice water land on your head. Finns call this relaxing.", mesh: ampari },
-    { name: "Saunatonttu", role: "Sauna elf", kind: "thing", info: "The saunatonttu guards every Finnish sauna. Behave and he keeps you safe. Shout or swear in the sauna and he'll make the löyly bite (sorry, Pertti).", mesh: tonttu },
-    { name: "Saunajuomat", role: "Sauna drinks", kind: "thing", info: "Ice-cold lonkero, sauna beer and lingonberry juice. After the sauna a cold drink is basically the law.", mesh: drinksFridge }
+    { name: "Sauna stove", role: "Hot stones", kind: "loyly", info: "You threw water on the hot stones and a cloud of steam rolls over the benches. Your agents keep researching while you sweat.", mesh: kiuas },
+    { name: "Ice pool", role: "4 °C", kind: "thing", info: "Real Finns go sauna, ice pool, sauna. Your heart rate just doubled, and so did your startup's runway (not really).", mesh: water },
+    { name: "Sauna bucket", role: "Bucket and ladle", kind: "thing", info: "A wooden bucket and ladle. Ask the others before you throw water on the stones. Sauna etiquette.", mesh: kiulu },
+    { name: "Bucket shower", role: "Ice water", kind: "thing", info: "Pull the rope and ten litres of ice water land on your head. Finns call this relaxing.", mesh: ampari },
+    { name: "Sauna elf", role: "Guardian of the sauna", kind: "thing", info: "Every Finnish sauna has an elf that guards it. Behave and he keeps you safe. Shout in the sauna and the steam will bite (sorry, Pertti).", mesh: tonttu },
+    { name: "Drinks fridge", role: "Cold drinks", kind: "thing", info: "Ice-cold long drinks, sauna beer and lingonberry juice. After the sauna a cold drink is basically the law.", mesh: drinksFridge }
   );
 
   // ---------- characters ----------
@@ -859,9 +859,9 @@ export function buildWorld(scene) {
   const agents = {};
   const passengers = {};
   const walkers = [];
-  const conductor = makeActor("Konduktööri", "Conductor", 0x1e3a8a, scene, true);
+  const conductor = makeActor("Conductor", "Tickets", 0x1e3a8a, scene, true);
   conductor.kind = "conductor";
-  conductor.idle = "Lippu, kiitos! (Ticket, please!)";
+  conductor.idle = "Tickets, please!";
   conductor.mesh.position.set(carX(1) - 6, 0, 0);
   let conductorDir = 1;
 
@@ -875,7 +875,7 @@ export function buildWorld(scene) {
   const pertti = makeActor("Pertti", "Grumpy regular", 0x7f1d1d, scene);
   seatAt(pertti, takeSeat(1, 1.15, 0));
   pertti.kind = "extra";
-  pertti.idle = "Perkele! The coffee in the restaurant car was €4.20. In MY day it was a markka.";
+  pertti.idle = "Unbelievable. The coffee in the restaurant car is €4.20. In MY day it was half that.";
   extras.push(sleeper, pertti);
 
   // people in the sauna and the restaurant car (seated on benches, so they get their own height)
@@ -887,17 +887,17 @@ export function buildWorld(scene) {
     extras.push(a);
     return a;
   }
-  seatedExtra("Kalle", "Sauna regular · 90 °C", 0xe2e8f0, -1, -6.4, -1.38, 0, 1.025, "Ahh. Heitä lisää löylyä! Throw more water on the stones, it's only 85 degrees in here.");
+  seatedExtra("Kalle", "Sauna regular · 90 °C", 0xe2e8f0, -1, -6.4, -1.38, 0, 1.025, "Ahh. Throw more water on the stones, it's only 85 degrees in here.");
   seatedExtra("Marjatta", "Sauna grandma", 0xfda4af, -1, -3.7, -0.8, 0, 0.525, "Finland has three million saunas for five million people. Now sit down, and no business talk in the sauna.");
   seatedExtra("Aili", "Christmas trip to Lapland", 0x7c3aed, 2, -2.82, -1.25, Math.PI / 2, 0.645, "We take this train every December. Veikko orders the reindeer every single time.");
-  seatedExtra("Veikko", "Eating poronkäristys", 0x334155, 2, -1.18, -1.25, -Math.PI / 2, 0.645, "Poronkäristys! Reindeer with mashed potato and lingonberries. Best thing on this train.");
-  const jari = seatedExtra("Jari", "Reading Helsingin Sanomat", 0x0f766e, 2, -3.58, 1.25, -Math.PI / 2, 0.645, "Says here some startup lets AI agents research competitors while you ride a train. Who would pay for that? …How much is it?");
+  seatedExtra("Veikko", "Eating reindeer stew", 0x334155, 2, -1.18, -1.25, -Math.PI / 2, 0.645, "Reindeer stew with mashed potato and lingonberries. Best thing on this train.");
+  const jari = seatedExtra("Jari", "Reading the newspaper", 0x0f766e, 2, -3.58, 1.25, -Math.PI / 2, 0.645, "Says here some startup lets AI agents research competitors while you ride a train. Who would pay for that? …How much is it?");
   const paper = box(0.5, 0.34, 0.02, mat(0xe7e5e4));
   paper.position.set(0, 1.12, 0.3);
   paper.rotation.x = -0.35;
   jari.mesh.add(paper);
   // Tiina works the café counter
-  const server = makeActor("Tiina", "Server · Ravintolavaunu", 0x111827, scene);
+  const server = makeActor("Tiina", "Server", 0x111827, scene);
   const apron = box(0.34, 0.55, 0.04, mat(0xf8fafc));
   apron.position.set(0, 0.8, 0.23);
   const capTop = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.21, 0.08, 16), mat(0x7f1d1d));
@@ -909,7 +909,7 @@ export function buildWorld(scene) {
   const trayCup = new THREE.Mesh(cupG, whiteM);
   trayCup.position.set(0.2, 1.13, 0.28);
   server.mesh.add(apron, capTop, brim, tray, trayCup);
-  Object.assign(server, { kind: "staff", baseY: 0, idle: "Tervetuloa! Coffee, korvapuusti, glögi? Everything on the counter is free for judges today. Don't tell Pertti." });
+  Object.assign(server, { kind: "staff", baseY: 0, idle: "Welcome! Coffee, a cinnamon bun, mulled wine? Everything on the counter is free for judges today. Don't tell Pertti." });
   server.mesh.position.set(carX(2) + 6.0, 0, 0.5);
   server.mesh.rotation.y = -Math.PI / 2;
   extras.push(server);
@@ -1158,7 +1158,7 @@ export function buildWorld(scene) {
     station.add(stationSign);
     hallM.color.set(name === "rovaniemi" ? 0x8b5a2b : 0xb8b2a7);
     scene.remove(platSign);
-    platSign = makeSign(name === "rovaniemi" ? "Rovaniemi · Napapiiri" : "Helsinki · Helsingfors", "#2f9e44");
+    platSign = makeSign(name === "rovaniemi" ? "Rovaniemi" : "Helsinki", "#2f9e44");
     platSign.position.set(carX(0) + 3, 2.55, PLAT_Z0 + 3);
     scene.add(platSign);
     platM.color.set(name === "rovaniemi" ? 0xf1f5f9 : 0x9ca3af);
@@ -1446,9 +1446,11 @@ function makeSign(text, color) {
   x.fillStyle = color;
   x.fillRect(0, 0, 512, 96);
   x.fillStyle = "white";
-  x.font = "bold 48px system-ui, sans-serif";
   x.textAlign = "center";
   x.textBaseline = "middle";
+  let size = 48;
+  do x.font = `bold ${size}px system-ui, sans-serif`;
+  while (x.measureText(text).width > 470 && --size > 16); // shrink long text to fit the sign
   x.fillText(text, 256, 50);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -1458,20 +1460,20 @@ function makeSign(text, color) {
 // Finnish food on the restaurant counter, for the judges who aren't from here.
 function buildFoods(rest) {
   const defs = [
-    { name: "Karjalanpiirakka", info: "Karelian pie: rye crust filled with rice porridge, topped with egg butter. €2.50, free for judges.", make: () => { const g = new THREE.Group(); const crust = new THREE.Mesh(new THREE.SphereGeometry(0.2, 16, 8), mat(0x9a6b3a)); crust.scale.set(1.3, 0.3, 0.75); const fill = new THREE.Mesh(new THREE.SphereGeometry(0.15, 16, 8), mat(0xfde68a)); fill.scale.set(1.2, 0.35, 0.6); fill.position.y = 0.03; g.add(crust, fill); return g; } },
-    { name: "Korvapuusti", info: "Cinnamon 'slapped ear' bun with pearl sugar. Best with coffee; Finns drink the most coffee per person in the world. €3.20", make: () => { const m = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.07, 10, 20), mat(0xb7793f)); m.rotation.x = Math.PI / 2; return m; } },
-    { name: "Salmiakki", info: "Salty liquorice. The national test of character. Judges from abroad: try one, we dare you. €1.00", make: () => { const g = new THREE.Group(); for (let i = 0; i < 4; i++) { const d = box(0.08, 0.04, 0.08, mat(0x0a0a0a)); d.rotation.y = Math.PI / 4; d.position.set((i % 2) * 0.12 - 0.06, 0, Math.floor(i / 2) * 0.12 - 0.06); g.add(d); } return g; } },
+    { name: "Karelian pie", info: "Rye crust filled with rice porridge, topped with egg butter. €2.50, free for judges.", make: () => { const g = new THREE.Group(); const crust = new THREE.Mesh(new THREE.SphereGeometry(0.2, 16, 8), mat(0x9a6b3a)); crust.scale.set(1.3, 0.3, 0.75); const fill = new THREE.Mesh(new THREE.SphereGeometry(0.15, 16, 8), mat(0xfde68a)); fill.scale.set(1.2, 0.35, 0.6); fill.position.y = 0.03; g.add(crust, fill); return g; } },
+    { name: "Cinnamon bun", info: "With cardamom and pearl sugar. Best with coffee; Finns drink the most coffee per person in the world. €3.20", make: () => { const m = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.07, 10, 20), mat(0xb7793f)); m.rotation.x = Math.PI / 2; return m; } },
+    { name: "Salty liquorice", info: "The national test of character. Judges from abroad: try one, we dare you. €1.00", make: () => { const g = new THREE.Group(); for (let i = 0; i < 4; i++) { const d = box(0.08, 0.04, 0.08, mat(0x0a0a0a)); d.rotation.y = Math.PI / 4; d.position.set((i % 2) * 0.12 - 0.06, 0, Math.floor(i / 2) * 0.12 - 0.06); g.add(d); } return g; } },
     { name: "Fazer Blue", info: "The milk chocolate in the blue wrapper. Every Finn has an opinion on it. €2.90", make: () => box(0.36, 0.04, 0.16, mat(0x1d3d8f)) },
-    { name: "Glögi", info: "Hot spiced December drink with raisins and almonds. It's December, so it's mandatory. €3.50", make: () => { const m = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.06, 0.15, 14), mat(0x8b1d2c)); m.position.y = 0.05; return m; } },
-    { name: "Ruisreikäleipä", info: "Rye bread with a hole, once hung on poles under the ceiling to dry. Very Finnish, very sour. €4.00", make: () => { const m = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.06, 8, 20), mat(0x4a2e1a)); m.rotation.x = Math.PI / 2; return m; } },
-    { name: "Leipäjuusto & lakka", info: "'Bread cheese' that squeaks when you eat it, warmed and served with cloudberry jam from Lapland. €5.00", make: () => { const g = new THREE.Group(); const ch = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.05, 20), mat(0xf5deb3)); const jam = new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 8), mat(0xf59e0b)); jam.position.y = 0.05; g.add(ch, jam); return g; } },
-    { name: "Lonkero", info: "The 'long drink': gin and grapefruit, invented for the 1952 Helsinki Olympics. A Finnish classic. €4.90", make: () => { const m = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.2, 14), mat(0xe5e7eb, { metalness: 0.7, roughness: 0.3 })); m.position.y = 0.07; return m; } },
+    { name: "Mulled wine", info: "Hot and spiced, with raisins and almonds. It's December, so it's mandatory. €3.50", make: () => { const m = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.06, 0.15, 14), mat(0x8b1d2c)); m.position.y = 0.05; return m; } },
+    { name: "Rye bread ring", info: "Sour rye bread with a hole, once hung on poles under the ceiling to dry. €4.00", make: () => { const m = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.06, 8, 20), mat(0x4a2e1a)); m.rotation.x = Math.PI / 2; return m; } },
+    { name: "Squeaky cheese", info: "Baked cheese that squeaks when you bite it, served warm with cloudberry jam from Lapland. €5.00", make: () => { const g = new THREE.Group(); const ch = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.05, 20), mat(0xf5deb3)); const jam = new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 8), mat(0xf59e0b)); jam.position.y = 0.05; g.add(ch, jam); return g; } },
+    { name: "Long drink", info: "Gin and grapefruit, invented for the 1952 Helsinki Olympics. A Finnish classic. €4.90", make: () => { const m = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.2, 14), mat(0xe5e7eb, { metalness: 0.7, roughness: 0.3 })); m.position.y = 0.07; return m; } },
   ];
   return defs.map((d, i) => {
     const m = d.make();
     m.position.set(4.86 + (i % 2) * 0.28, 1.14, -1.55 + i * 0.24);
     rest.add(m);
-    return { name: d.name, info: d.info, kind: "food", role: "Ravintolavaunu", mesh: m };
+    return { name: d.name, info: d.info, kind: "food", role: "Restaurant", mesh: m };
   });
 }
 

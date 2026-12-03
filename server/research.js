@@ -56,7 +56,7 @@ export async function run(job) {
   const step = (p) => (job.progress = Math.max(job.progress, p));
 
   const disruption = (what) =>
-    say("conductor", `Liikennehäiriö! A ${what} near ${["Riihimäki", "Hämeenlinna", "Seinäjoki", "Kokkola", "Kemi"][job.events.length % 5]}. We narrowly escaped it, continuing north.`, "disruption");
+    say("conductor", `Traffic disruption! A ${what} near ${["Riihimäki", "Hämeenlinna", "Seinäjoki", "Kokkola", "Kemi"][job.events.length % 5]}. We narrowly escaped it, continuing north.`, "disruption");
 
   job.status = "running";
   say("aino", `Boarding complete. Researching “${job.idea}” in ${t.label}.`);
