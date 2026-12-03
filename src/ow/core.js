@@ -355,6 +355,85 @@ export function addOpenWorld({ scene, world, camera }) {
     if (open) drawMap();
   }
 
+  // ---------- minimap (top-left; click to expand to the whole district) ----------
+  const mini = document.createElement("div");
+  mini.id = "ow-mini";
+  mini.className = "glass hidden";
+  mini.title = "Click to expand";
+  mini.innerHTML = `<canvas width="300" height="300"></canvas><span class="ow-mini-tip">click to expand · M journal</span>`;
+  (document.getElementById("hud") || document.body).appendChild(mini);
+  const miniCanvas = mini.querySelector("canvas");
+  let miniBig = false;
+  let miniT = 0;
+  mini.addEventListener("click", () => {
+    miniBig = !miniBig;
+    mini.classList.toggle("big", miniBig);
+    mini.title = miniBig ? "Click to shrink" : "Click to expand";
+    mini.querySelector(".ow-mini-tip").textContent = miniBig ? "click to shrink" : "click to expand · M journal";
+    [miniCanvas.width, miniCanvas.height] = miniBig ? [880, 600] : [300, 300];
+    drawMini();
+  });
+  function drawMini() {
+    const st = H.station();
+    const shapes = mapShapes[st] || [];
+    const walk = H.extraWalk[st] || [];
+    const W = miniCanvas.width, Hh = miniCanvas.height;
+    const p = world.player.position;
+    let P, s;
+    if (miniBig) {
+      // the whole district, like the M map
+      const all = [...walk, ...shapes];
+      if (!all.length) return;
+      const x0 = Math.min(...all.map((r) => r.x0)) - 4, x1 = Math.max(...all.map((r) => r.x1)) + 4;
+      const z0 = Math.min(...all.map((r) => r.z0)) - 4, z1 = Math.max(...all.map((r) => r.z1)) + 4;
+      s = Math.min(W / (x1 - x0), Hh / (z1 - z0));
+      const ox = (W - (x1 - x0) * s) / 2, oz = (Hh - (z1 - z0) * s) / 2;
+      P = (x, z) => [ox + (x - x0) * s, oz + (z - z0) * s];
+    } else {
+      // a close-up that follows you (about 60 m across)
+      s = W / 60;
+      P = (x, z) => [W / 2 + (x - p.x) * s, Hh / 2 + (z - p.z) * s];
+    }
+    const g = miniCanvas.getContext("2d");
+    g.fillStyle = st === "rovaniemi" ? "#0c1a33" : "#1b2433";
+    g.fillRect(0, 0, W, Hh);
+    for (const r of walk) { const [a, b] = P(r.x0, r.z0); g.fillStyle = st === "rovaniemi" ? "#dfe9f5" : "#9aa5b4"; g.fillRect(a, b, (r.x1 - r.x0) * s, (r.z1 - r.z0) * s); }
+    g.textAlign = "center";
+    for (const r of shapes) {
+      const [a, b] = P(r.x0, r.z0);
+      const w = (r.x1 - r.x0) * s, h = (r.z1 - r.z0) * s;
+      if (a > W || b > Hh || a + w < 0 || b + h < 0) continue;
+      g.fillStyle = r.color;
+      if (r.round) { g.beginPath(); g.ellipse(a + w / 2, b + h / 2, w / 2, h / 2, 0, 0, Math.PI * 2); g.fill(); }
+      else g.fillRect(a, b, w, h);
+      if (r.label && w > 46) {
+        g.fillStyle = r.labelColor || "#0b1220";
+        g.font = `bold ${miniBig ? 12 : 15}px system-ui`;
+        g.fillText(r.label, a + w / 2, b + h / 2 + 5);
+      }
+    }
+    const dot = miniBig ? 11 : 13;
+    for (const a of activities.filter((a) => a.station === st)) {
+      const [ax, az] = P(a.x, a.z);
+      if (ax < -dot || az < -dot || ax > W + dot || az > Hh + dot) continue;
+      g.fillStyle = state.done[a.id] ? "rgba(94,242,181,.9)" : "rgba(255,210,94,.95)";
+      g.beginPath(); g.arc(ax, az, dot, 0, Math.PI * 2); g.fill();
+      g.font = `${dot + 2}px system-ui`;
+      g.fillText(a.icon, ax, az + dot / 2.4);
+    }
+    for (const t of tonttus.filter((t) => t.station === st && state.tonttu[t.id])) {
+      const [tx, tz] = P(t.x, t.z);
+      g.font = "14px system-ui";
+      g.fillText("🧝", tx, tz + 5);
+    }
+    const [px, pz] = P(p.x, p.z);
+    g.save(); g.translate(px, pz); g.rotate(-world.player.rotation.y + Math.PI);
+    const k = miniBig ? 1 : 1.5;
+    g.fillStyle = "#ff7a1a"; g.strokeStyle = "#fff"; g.lineWidth = 2.5;
+    g.beginPath(); g.moveTo(0, -11 * k); g.lineTo(8 * k, 9 * k); g.lineTo(0, 4 * k); g.lineTo(-8 * k, 9 * k); g.closePath(); g.fill(); g.stroke();
+    g.restore();
+  }
+
   // ---------- walkability for vehicles: open-world rects only (never into the train or station hall) ----------
   const driveBlockers = { helsinki: [], rovaniemi: [] };
   function canDrive(x, z) {
@@ -713,6 +792,9 @@ export function addOpenWorld({ scene, world, camera }) {
     time += dt;
     const st = H.station();
     const nowActive = Boolean(journey && !journey.done && (st === "helsinki" || st === "rovaniemi") && journey.phase !== "riding");
+    // minimap: only while walking around a station district, redrawn ~8 times a second
+    mini.classList.toggle("hidden", !nowActive || busyWith === "map");
+    if (nowActive && (miniT += dt) > 0.12) { miniT = 0; drawMini(); }
     if (nowActive !== active || st !== lastStation) {
       if (!nowActive || st !== lastStation) {
         exitRide("left");

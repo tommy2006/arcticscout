@@ -558,3 +558,13 @@ body:has(#report:not(.hidden)) #snowfall { display: none; }
 #ow-flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; z-index: 9; }
 #ow-flash.go { animation: owFlash 0.6s ease-out; }
 @keyframes owFlash { 0% { opacity: 0.85; } 100% { opacity: 0; } }
+/* ---------- minimap (top-left, click to expand) ---------- */
+#ow-mini { position: absolute; top: 16px; left: 16px; width: 150px; height: 150px; padding: 0; overflow: hidden; border-radius: 16px;
+  pointer-events: auto; cursor: zoom-in; z-index: 7; transition: width .25s ease, height .25s ease; box-shadow: var(--shadow); }
+#ow-mini canvas { width: 100%; height: 100%; display: block; }
+#ow-mini.big { width: min(440px, calc(100vw - 32px)); height: min(300px, 60vh); cursor: zoom-out; }
+#ow-mini .ow-mini-tip { position: absolute; left: 0; right: 0; bottom: 0; padding: 3px 6px; font-size: 10.5px; text-align: center; color: var(--muted); background: rgba(8, 17, 38, 0.75); }
+#ow-mini:not(.hidden) ~ #ow-bar, body:has(#ow-mini:not(.hidden)) #ow-bar { left: 182px; }
+body:has(#ow-mini:not(.hidden)) #ow-pops { top: 182px; }
+body:has(#ow-mini.big:not(.hidden)) #ow-bar { left: calc(min(440px, 100vw - 32px) + 32px); }
+body:has(#ow-mini.big:not(.hidden)) #ow-pops { top: calc(min(300px, 60vh) + 32px); }
