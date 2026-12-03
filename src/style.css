@@ -329,3 +329,9 @@ kbd {
   #help { display: none; }
   #disruption { top: auto; bottom: 120px; width: calc(100vw - 32px); }
 }
+/* passengers thinking with Keenable */
+.bubble.thought { background: rgba(240, 249, 255, 0.92); color: #0f172a; font-style: italic; border: 2px dashed #7dd3fc; border-radius: 18px; }
+.keenable-src { margin-top: 6px; font-size: 12px; opacity: 0.85; }
+.keenable-src a { color: #7dd3fc; }
+.keenable-thinking { margin-top: 6px; font-style: italic; opacity: 0.8; }
+.keenable-thinking::after { content: " ●"; animation: blink 1s infinite alternate; }

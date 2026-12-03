@@ -197,7 +197,7 @@ function say(actor, text, kind = "") {
   if (actor.bubble) actor.mesh.remove(actor.bubble);
   actor.bubble = attachLabel(actor.mesh, escapeHtml(text), `bubble ${kind}`, 2.25);
   clearTimeout(actor.bubbleTimer);
-  if (kind !== "question") actor.bubbleTimer = setTimeout(() => { actor.mesh.remove(actor.bubble); actor.bubble = null; }, 4500);
+  if (kind !== "question" && kind !== "thought") actor.bubbleTimer = setTimeout(() => { actor.mesh.remove(actor.bubble); actor.bubble = null; }, 4500);
   actor.lastLine = text;
 }
 world.attachMailboxLabels((m) =>
@@ -365,12 +365,14 @@ async function poll() {
     if (j.personas?.length && !Object.keys(world.passengers).length)
       world.setupPassengers(j.personas, (a) => nameTag(a, `${a.name} <small>Passenger</small>`));
     journey.personas = j.personas || journey.personas;
+    showKeenableThoughts();
     if (j.question && (!activeQuestion || activeQuestion.id !== j.question.id)) {
       if (dialog || anyoneWalking() || journey.phase !== "riding") pendingQuestion = j.question;
       else askQuestion(j.question);
     }
     if (j.status === "done") {
       journey.report = j.report;
+      journey.landingReady = j.landingReady;
       journey.sources = j.sources;
       journey.researchDone = true;
     }
@@ -465,15 +467,43 @@ function askQuestion(q) {
 }
 
 // ---------- passengers: simulated buyers walk up and talk ----------
+// the latest copy of a passenger's persona (the server fills in Keenable findings after boarding)
+const personaOf = (actor) => journey?.personas?.find((p) => p.id === actor.key) || actor.persona;
+const thoughtText = (p) => `💭 ${p.mood} with Keenable…`;
+// passengers who "think with Keenable" show what they're doing while the web search runs
+function showKeenableThoughts() {
+  for (const a of Object.values(world.passengers)) {
+    const p = personaOf(a);
+    const thinking = p?.keenable && (p.thinking || a.pondering);
+    const showing = a.bubble?.element.classList.contains("thought");
+    if (thinking && !showing && !(dialog?.actor === a)) say(a, thoughtText(p), "thought");
+    if (!thinking && showing) { a.mesh.remove(a.bubble); a.bubble = null; }
+  }
+}
+const sourceLine = (p) => (p?.source ? `<div class="keenable-src">🔎 Looked up with Keenable · <a href="${escapeHtml(p.source.url)}" target="_blank" rel="noopener">${escapeHtml(p.source.host)}</a></div>` : "");
 function maybeSendPassenger() {
   if (!journey || journey.phase !== "riding" || dialog || disrupted || anyoneWalking() || pendingQuestion) return;
-  const next = Object.values(world.passengers).find((p) => !journey.approached.has(p.key));
+  // a Keenable thinker only comes over once the search has found something to ask about
+  const next = Object.values(world.passengers).find((a) => !journey.approached.has(a.key) && !personaOf(a)?.thinking);
   if (!next) return;
   journey.approached.add(next.key);
-  next.walkTo(world.player.position.clone().add(new THREE.Vector3(-1.0, 0, 0)), () => {
-    say(next, next.persona.opener, "question");
-    openDialog(next, next.persona.opener, "chat");
-  });
+  const p = personaOf(next);
+  const go = () => {
+    next.pondering = false;
+    showKeenableThoughts();
+    next.walkTo(world.player.position.clone().add(new THREE.Vector3(-1.0, 0, 0)), () => {
+      const q = personaOf(next).opener;
+      say(next, q, "question");
+      openDialog(next, q, "chat");
+      $("dialog-text").innerHTML += sourceLine(personaOf(next));
+    });
+  };
+  if (p?.keenable) {
+    // a few seconds of visible thinking before they get up
+    next.pondering = true;
+    showKeenableThoughts();
+    setTimeout(go, 4500);
+  } else go();
 }
 setInterval(() => {
   if (journey?.phase === "riding" && performance.now() - ridingSince > 9000) maybeSendPassenger();
@@ -485,15 +515,26 @@ async function sendChat(text) {
   $("dialog-input").value = "";
   $("dialog-text").innerHTML += `<br><b>You:</b> ${escapeHtml(text)}`;
   $("dialog-send").disabled = true;
+  const p0 = personaOf(a);
+  const thinkingEl = document.createElement("div");
+  if (p0?.keenable) {
+    thinkingEl.className = "keenable-thinking";
+    thinkingEl.textContent = `${a.name} is ${p0.mood.toLowerCase()} with Keenable…`;
+    $("dialog-text").appendChild(thinkingEl);
+    say(a, thoughtText(p0), "thought");
+  }
   try {
     const r = await api(`/api/journeys/${journey.id}/chat`, { method: "POST", body: JSON.stringify({ personaId: a.key, message: text }) });
-    $("dialog-text").innerHTML += `<br><b>${escapeHtml(a.name)}:</b> ${escapeHtml(r.reply)}`;
+    thinkingEl.remove();
+    $("dialog-text").innerHTML += `<br><b>${escapeHtml(a.name)}:</b> ${escapeHtml(r.reply)}${r.source ? sourceLine({ source: r.source }) : ""}`;
+    $("dialog-text").scrollTop = 1e6;
     $("dialog-meter").innerHTML = `Would buy: <b>${r.interest}%</b>${r.wouldPay ? `, would pay up to <b>€${escapeHtml(r.wouldPay)}</b>/mo` : ""}`;
     $("dialog-meter").classList.remove("hidden");
     say(a, r.reply);
     const p = journey.personas.find((x) => x.id === a.key);
     if (p) Object.assign(p, { interest: r.interest, wouldPay: r.wouldPay, talked: true });
   } catch (e) {
+    thinkingEl.remove();
     $("dialog-text").innerHTML += `<br><i>(${escapeHtml(e.status ? e.message : "The message didn't get through")})</i>`;
   } finally {
     $("dialog-send").disabled = false;
@@ -505,7 +546,7 @@ async function sendChat(text) {
 function openDialog(actor, text, mode = "info") {
   dialog = { actor, mode };
   $("dialog-name").textContent = actor.name;
-  $("dialog-role").textContent = actor.kind === "passenger" ? actor.persona.who : actor.role || "";
+  $("dialog-role").textContent = actor.kind === "passenger" ? personaOf(actor).who : actor.role || "";
   $("dialog-text").innerHTML = escapeHtml(text);
   $("dialog-meter").classList.add("hidden");
   $("dialog-answer").classList.toggle("hidden", mode === "info");
@@ -569,7 +610,13 @@ addEventListener("keydown", (e) => {
   if (dialog) return;
   const near = world.nearestInteractable();
   if (!near) return;
-  if (near.kind === "passenger") return openDialog(near, near.persona.opener, "chat");
+  if (near.kind === "passenger") {
+    const p = personaOf(near);
+    if (p?.thinking) return openDialog(near, `${thoughtText(p).slice(3)} Give me a second, I'm looking something up.`, "info");
+    openDialog(near, p.opener, "chat");
+    $("dialog-text").innerHTML += sourceLine(p);
+    return;
+  }
   if (near.kind === "mailbox") return openMailbox();
   if (near.kind === "gear") {
     const isNew = world.wear(near.id);

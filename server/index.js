@@ -61,10 +61,11 @@ function view(job, since = 0) {
     progress: job.progress,
     paid: job.paid,
     question: job.question,
-    personas: (job.personas || []).map(({ id, name, who, opener, interest, wouldPay, history }) => ({ id, name, who, opener, interest, wouldPay, talked: history.length > 0 })),
+    personas: (job.personas || []).map(({ id, name, who, opener, interest, wouldPay, history, keenable, mood, thinking, source }) => ({ id, name, who, opener, interest, wouldPay, talked: history.length > 0, keenable, mood, thinking, source })),
     events: job.events.slice(since),
     eventCount: job.events.length,
     report: job.status === "done" ? job.report : null,
+    landingReady: Boolean(job.landing),
     sources: job.status === "done" ? job.sources : null,
   };
 }
@@ -211,7 +212,7 @@ app.post("/api/journeys/:id/landing", async (req, res) => {
   const job = jobs.get(req.params.id);
   if (!job?.report) return res.status(400).json({ error: "Finish the ride first" });
   try {
-    job.landing ||= await landingPage(job);
+    job.landing ||= await (job.landingPromise ||= landingPage(job)); // usually already built during the ride
     res.json({ html: job.landing });
   } catch (e) {
     res.status(502).json({ error: e.message });

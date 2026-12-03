@@ -47,8 +47,8 @@ export function renderReport(journey, config) {
         .join("")}</div></div>`;
   }
   if (journey.tier === "plus")
-    html += `<div class="r-section"><h3>Launch it</h3><p>A landing page with your positioning and pricing.</p>
-      <p><button id="make-landing">Build my landing page</button></p><div id="landing-result"></div></div>`;
+    html += `<div class="r-section"><h3>Launch it</h3><p>${journey.landingReady ? "Built while you rode north: a" : "A"} landing page with your positioning and pricing.</p>
+      <p><button id="make-landing">${journey.landingReady ? "Open my landing page" : "Build my landing page"}</button></p><div id="landing-result"></div></div>`;
   if (journey.tier !== "plus")
     html += `<div class="upsell"><b>Want pricing history, strategy and a CREEM launch?</b> <button id="upgrade">Try Extra Plus, €10</button></div>`;
   if (journey.sources?.length)

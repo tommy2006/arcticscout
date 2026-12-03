@@ -3,6 +3,7 @@
 import * as keenable from "./keenable.js";
 import * as llm from "./llm.js";
 import * as passengers from "./passengers.js";
+import { landingPage } from "./landing.js";
 
 export const TIERS = {
   eco: { label: "Eco", priceEur: 0, competitors: 5, fetch: 0, questions: 0 },
@@ -219,5 +220,19 @@ export async function run(job) {
   job.report.sourcesCount = job.sources.length;
   step(1);
   say("sanna", "Report ready. See you in Rovaniemi!", "done");
+  // Extra Plus: design the landing page while the train is still moving, so it waits in the mailbox too
+  if (job.tier === "plus") {
+    say("sanna", "Now designing your launch landing page while we ride…", "think");
+    job.landingPromise = landingPage(job)
+      .then((html) => {
+        job.landing = html;
+        say("sanna", "Your landing page is ready. It's in the mailbox with the report.", "done");
+        return html;
+      })
+      .catch((e) => {
+        job.landingPromise = null;
+        say("sanna", `Landing page didn't come out (${e.message}). You can try again from the report.`, "warn");
+      });
+  }
   job.status = "done";
 }
