@@ -46,7 +46,7 @@ app.post("/api/webhooks/creem", express.raw({ type: "*/*" }), (req, res) => {
   res.sendStatus(200);
 });
 
-app.use(express.json());
+app.use(express.json({ limit: "1mb" })); // reports are posted back for landing pages / CREEM launch
 
 function start(job) {
   if (job.status !== "awaiting_payment" && job.status !== "created") return;
@@ -202,8 +202,20 @@ app.post("/api/journeys/:id/answer", (req, res) => {
 });
 
 // Extra Plus perk: turn the recommended pricing into real CREEM products + a live checkout link.
-app.post("/api/journeys/:id/launch-pricing", async (req, res) => {
+// The ride as the server knows it, or rebuilt from the report the game sends along (the server may have
+// restarted or redeployed since the ride, or the report comes from the browser's history).
+function jobOrPosted(req) {
   const job = jobs.get(req.params.id);
+  if (job?.report) return job;
+  const b = req.body || {};
+  if (!b.report || typeof b.idea !== "string") return job || null;
+  const rebuilt = { id: req.params.id, idea: b.idea.slice(0, 200), tier: b.tier === "plus" ? "plus" : b.tier, report: b.report, events: [] };
+  jobs.set(rebuilt.id, rebuilt);
+  return rebuilt;
+}
+
+app.post("/api/journeys/:id/launch-pricing", async (req, res) => {
+  const job = jobOrPosted(req);
   const tiers = job?.report?.pricingRecommendation?.tiers;
   if (!job || job.tier !== "plus" || !tiers?.length) return res.status(400).json({ error: "Only for Extra Plus reports" });
   if (!creem.enabled()) return res.status(400).json({ error: "CREEM is not configured" });
@@ -245,8 +257,8 @@ app.post("/api/journeys/:id/chat", async (req, res) => {
 
 // Turn the report into a launch-ready landing page (single HTML file)
 app.post("/api/journeys/:id/landing", async (req, res) => {
-  const job = jobs.get(req.params.id);
-  if (!job?.report) return res.status(400).json({ error: "Finish the ride first" });
+  const job = jobOrPosted(req);
+  if (!job?.report) return res.status(400).json({ error: "This ride's report isn't available. Take a new ride." });
   try {
     job.landing ||= await (job.landingPromise ||= landingPage(job)); // usually already built during the ride
     res.json({ html: job.landing });

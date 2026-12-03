@@ -757,7 +757,7 @@ function showReport(rep) {
       launch.disabled = true;
       launch.textContent = "Creating products in CREEM…";
       try {
-        const r = await api(`/api/journeys/${rep.id}/launch-pricing`, { method: "POST" });
+        const r = await api(`/api/journeys/${rep.id}/launch-pricing`, { method: "POST", body: JSON.stringify({ idea: rep.idea, tier: rep.tier, report: rep.report }) });
         $("launch-result").innerHTML = r.created
           .map((c) => `✔ ${escapeHtml(c.name)} · €${c.price_eur} ${c.billing} · <a href="${c.checkoutUrl}" target="_blank" rel="noopener">checkout link</a>`)
           .join("<br>");
@@ -775,7 +775,7 @@ function showReport(rep) {
       landing.textContent = "Designing your landing page…";
       const win = window.open("", "_blank");
       try {
-        const r = await api(`/api/journeys/${rep.id}/landing`, { method: "POST" });
+        const r = await api(`/api/journeys/${rep.id}/landing`, { method: "POST", body: JSON.stringify({ idea: rep.idea, tier: rep.tier, report: rep.report }) });
         const url = URL.createObjectURL(new Blob([r.html], { type: "text/html" }));
         if (win) win.location = url;
         $("landing-result").innerHTML = `<a href="${url}" target="_blank" rel="noopener">Open landing page</a> · <a href="${url}" download="landing.html">Download HTML</a>`;
