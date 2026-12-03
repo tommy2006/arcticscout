@@ -35,6 +35,7 @@ function resize() {
 addEventListener("resize", resize);
 resize();
 const world = buildWorld(scene);
+window.__world = world; // handy for debugging in the console
 
 // ---------- state ----------
 let config = null;
@@ -126,6 +127,9 @@ function say(actor, text, kind = "") {
   if (kind !== "question") actor.bubbleTimer = setTimeout(() => { actor.mesh.remove(actor.bubble); actor.bubble = null; }, 4500);
   actor.lastLine = text;
 }
+world.attachMailboxLabels((m) =>
+  m.kind === "mailbox" ? attachLabel(m.mesh, "📬 <b>YOUR REPORT</b>", "npc-label mine", 2.1) : nameTag(m, m.family, "npc-label small", 1.75, true)
+);
 world.attachThingLabels((t) =>
   t.kind === "extra"
     ? nameTag(t, `${t.name} <small>${t.role}</small>`)
@@ -214,12 +218,14 @@ async function resumeFromCheckout(id) {
 
 // ---------- boarding ----------
 function board(id, tier, idea) {
-  journey = { id, tier, idea, eventCount: 0, done: false, failures: 0, approached: new Set(), personas: [], announced: {} };
+  // Story: you start on the platform at Helsinki, walk aboard, ride north, step out into the
+  // snow at Rovaniemi and pick up your report from your mailbox by the road.
+  journey = { id, tier, idea, eventCount: 0, done: false, failures: 0, approached: new Set(), personas: [], announced: {}, phase: "platform" };
   shownProgress = 0;
-  ridingSince = performance.now();
   $("office").classList.add("hidden");
   $("report").classList.add("hidden");
   $("hud").classList.remove("hidden");
+  $("skip-walk").classList.add("hidden");
   $("feed").innerHTML = "";
   $("feed").classList.remove("open");
   $("ticket-chip").className = `tier-${tier}`;
@@ -228,11 +234,38 @@ function board(id, tier, idea) {
   clearTimeout(helpTimer);
   helpTimer = setTimeout(() => showHelp(false), 12000);
   world.setupAgents(tier, config.agents, (a) => nameTag(a, `${a.name} <small>${a.role}</small>`));
-  world.seatPlayer(tier);
+  world.setStation("helsinki");
+  world.setDoors(true);
+  world.setSpeed(0);
+  world.placeOnPlatform(tier);
   world.conductor.label ||= nameTag(world.conductor, `Konduktööri <small>Conductor</small>`);
-  announce("Hyvää matkaa! Seuraava pysäkki Rovaniemi.", `Welcome aboard the ${config.productName} to Rovaniemi. The ride takes about ${Math.round(config.ride.expected[tier] / 60) || 1} minutes. Your agents are already working, so enjoy the sauna and the restaurant car.`);
+  feed("Konduktööri", "Your train is boarding on track 9. Walk in through the glowing yellow door.", "question");
+  announce("Juna Rovaniemelle lähtee raiteelta yhdeksän.", "The train to Rovaniemi is boarding on track 9. It's minus twenty-five in Lapland tonight, so pick up a jacket and boots in the restaurant car.");
   poll();
   scheduleEasterEggs();
+}
+
+function departIfBoarded() {
+  if (journey?.phase !== "platform" || !world.isAboard()) return;
+  journey.phase = "riding";
+  ridingSince = performance.now();
+  world.setDoors(false);
+  if (!disrupted) world.setSpeed(1);
+  announce("Hyvää matkaa! Seuraava pysäkki Rovaniemi.", `Doors closing. Welcome aboard the ${config.productName}. The ride takes about ${Math.round(config.ride.expected[journey.tier] / 60) || 1} minutes. Your agents are already working, so enjoy the sauna and the restaurant car.`);
+  if (pendingQuestion) setTimeout(() => !dialog && pendingQuestion && askQuestion(pendingQuestion), 2500);
+}
+
+function arriveAtStation() {
+  journey.phase = "arrived";
+  world.setSpeed(0);
+  world.setStation("rovaniemi");
+  world.setDoors(true);
+  if (dialog) closeDialog();
+  speak("Rovaniemi. Pääteasema.", "fi-FI");
+  speak("Rovaniemi, final stop. Your report is waiting in your mailbox by the road. The glowing one. Dress warm!", "en-GB");
+  feed("Konduktööri", "Rovaniemi! Step out through the yellow door and get your report from your mailbox by the road (press E or O).", "done");
+  if (world.gear.size < 2) feed("Konduktööri", "It's −25 °C and you're missing winter gear. You'll be slow and shivering out there.", "warn");
+  setTimeout(() => journey?.phase === "arrived" && $("skip-walk").classList.remove("hidden"), 30000);
 }
 
 async function poll() {
@@ -248,7 +281,7 @@ async function poll() {
       world.setupPassengers(j.personas, (a) => nameTag(a, `${a.name} <small>Passenger</small>`));
     journey.personas = j.personas || journey.personas;
     if (j.question && (!activeQuestion || activeQuestion.id !== j.question.id)) {
-      if (dialog || anyoneWalking()) pendingQuestion = j.question;
+      if (dialog || anyoneWalking() || journey.phase !== "riding") pendingQuestion = j.question;
       else askQuestion(j.question);
     }
     if (j.status === "done") {
@@ -299,10 +332,11 @@ function showHelp(on) {
 }
 
 // ---------- train disruption (network / API trouble) ----------
+const trainSpeed = (v) => journey?.phase === "riding" && world.setSpeed(v);
 function startDisruption(msg) {
   if (disrupted) return;
   disrupted = true;
-  world.setSpeed(0);
+  trainSpeed(0);
   $("disruption-text").textContent = msg || "Liikennehäiriö: we lost the connection. The train has stopped. Reconnecting…";
   $("disruption").classList.remove("hidden");
   announce("Hyvät matkustajat, liikennehäiriö.", "Dear passengers, we have a traffic disruption. We'll continue as soon as the line is clear.");
@@ -310,17 +344,17 @@ function startDisruption(msg) {
 function endDisruption() {
   if (!disrupted) return;
   disrupted = false;
-  world.setSpeed(1);
+  trainSpeed(1);
   $("disruption").classList.add("hidden");
   announce("Matka jatkuu.", "The line is clear. We narrowly escaped that one! Continuing north.");
 }
 function flashDisruption(text) {
   if (disrupted) return;
-  world.setSpeed(0.15);
+  trainSpeed(0.15);
   $("disruption-text").textContent = text;
   $("disruption").classList.remove("hidden");
   speak("Liikennehäiriö!", "fi-FI");
-  setTimeout(() => { if (!disrupted) { world.setSpeed(1); $("disruption").classList.add("hidden"); } }, 6000);
+  setTimeout(() => { if (!disrupted) { trainSpeed(1); $("disruption").classList.add("hidden"); } }, 6000);
 }
 addEventListener("offline", () => journey && !journey.done && startDisruption("You're offline. The train has stopped until the connection is back."));
 addEventListener("online", () => endDisruption());
@@ -342,7 +376,7 @@ function askQuestion(q) {
 
 // ---------- passengers: simulated buyers walk up and talk ----------
 function maybeSendPassenger() {
-  if (!journey || journey.done || dialog || disrupted || anyoneWalking() || pendingQuestion) return;
+  if (!journey || journey.phase !== "riding" || dialog || disrupted || anyoneWalking() || pendingQuestion) return;
   const next = Object.values(world.passengers).find((p) => !journey.approached.has(p.key));
   if (!next) return;
   journey.approached.add(next.key);
@@ -352,7 +386,7 @@ function maybeSendPassenger() {
   });
 }
 setInterval(() => {
-  if (journey && performance.now() - ridingSince > 9000) maybeSendPassenger();
+  if (journey?.phase === "riding" && performance.now() - ridingSince > 9000) maybeSendPassenger();
 }, 11000);
 
 async function sendChat(text) {
@@ -440,12 +474,18 @@ addEventListener("keydown", (e) => {
     clearTimeout(helpTimer);
     return showHelp($("help").classList.contains("faded"));
   }
-  if (k !== "e" || !journey || journey.done) return;
+  if (!["e", "o", "u"].includes(k) || !journey || journey.done) return;
   if (dialog && dialog.mode !== "question") return closeDialog();
   if (dialog) return;
   const near = world.nearestInteractable();
   if (!near) return;
   if (near.kind === "passenger") return openDialog(near, near.persona.opener, "chat");
+  if (near.kind === "mailbox") return openMailbox();
+  if (near.kind === "gear") {
+    const isNew = world.wear(near.id);
+    feed("You", isNew ? `Bought: ${near.name}. ${world.gear.size === 2 ? "Ready for −25 °C!" : "One more piece to go."}` : `You're already wearing the ${near.name.toLowerCase()}.`, isNew ? "found" : "");
+    return openDialog(near, isNew ? near.info : `You're already wearing it. ${world.gear.size === 2 ? "Fully dressed for Lapland." : ""}`, "info");
+  }
   if (near.kind === "loyly") {
     world.loyly();
     speak("Löylyä!", "fi-FI");
@@ -476,6 +516,8 @@ function scheduleEasterEggs() {
 // ---------- ride / arrival ----------
 function rideProgress(now) {
   if (!journey) return 0;
+  if (journey.phase === "platform") return 0;
+  if (journey.phase === "arrived") return 1;
   if (disrupted) {
     journey.pausedMs = (journey.pausedMs || 0) + 16;
     return shownProgress;
@@ -495,13 +537,13 @@ function rideProgress(now) {
   return shownProgress;
 }
 
-function arrive() {
+function openMailbox() {
   journey.done = true;
   $("hud").classList.add("hidden");
   updateLabels(null);
+  $("frost").style.opacity = 0;
   if (dialog) closeDialog();
-  speak("Saavumme Rovaniemelle. Tervetuloa Lappiin!", "fi-FI");
-  speak("We are arriving at Rovaniemi. Welcome to Lapland. Your report is ready.", "en-GB");
+  speak("Tervetuloa Lappiin!", "fi-FI");
   $("report").classList.remove("hidden");
   $("report-body").innerHTML = renderReport(journey, config);
   const launch = $("launch-pricing");
@@ -553,6 +595,7 @@ function resetToOffice() {
   $("office").classList.remove("hidden");
 }
 $("ride-again").onclick = resetToOffice;
+$("skip-walk").onclick = () => journey?.phase === "arrived" && openMailbox();
 
 // ---------- minimap ----------
 const STOPS = [["Helsinki", 0], ["Tampere", 0.22], ["Oulu", 0.68], ["Rovaniemi", 1]];
@@ -605,12 +648,21 @@ function tick() {
     $("hint").classList.toggle("hidden", !near || Boolean(dialog));
     if (near && near !== lastHint) {
       lastHint = near;
-      const verb = near.kind === "food" || near.kind === "thing" ? "Look at" : near.kind === "loyly" ? "Throw löyly on the" : "Talk to";
+      const verb =
+        near.kind === "food" || near.kind === "thing" ? "Look at" : near.kind === "loyly" ? "Throw löyly on the" : near.kind === "gear" ? "Put on the" : near.kind === "mailbox" ? "Open" : "Talk to";
       $("hint").innerHTML = `<kbd>E</kbd> ${verb} <b>${escapeHtml(near.name)}</b>`;
     }
     if (!near) lastHint = null;
     updateLabels(near);
-    if (p >= 1 && journey.researchDone) arrive();
+    if (p >= 1 && journey.researchDone && journey.phase === "riding") arriveAtStation();
+    departIfBoarded();
+    const cold = world.coldness();
+    $("frost").style.opacity = cold * 0.85;
+    if (journey.phase === "platform" && !near && !dialog) { $("hint").classList.remove("hidden"); $("hint").textContent = "Walk into the train through the glowing yellow door"; }
+    if (journey.phase === "arrived" && !near && !dialog) {
+      $("hint").classList.remove("hidden");
+      $("hint").textContent = world.isOutside() ? (cold > 0 ? "Brrr! −25 °C · find your glowing mailbox by the road" : "Find your glowing mailbox by the road") : "Rovaniemi! Step out through the yellow door";
+    }
   }
   world.followCamera(camera, dt, Boolean(journey));
   renderer.render(scene, camera);
