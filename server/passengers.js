@@ -25,25 +25,45 @@ const host = (u) => {
 };
 const say = (job, who, text, kind = "search") => job.events.push({ at: Date.now(), agent: who, text, kind });
 
-// one Keenable lookup; returns the most useful result (prefers a real snippet)
-async function lookUp(query) {
-  const rs = await keenable.search(query, { maxResults: 6 });
-  const r = rs.find((x) => x.snippet && x.snippet.length > 80) || rs[0];
-  return r ? { title: r.title, url: r.url, host: host(r.url), snippet: r.snippet.slice(0, 500), query } : null;
+// Does the idea already name a place? Then search there; otherwise also search close to home (Finland).
+const PLACE = /\b(in|at|near|for)\s+([A-ZÅÄÖ][\wåäöÅÄÖ-]+(?:\s+[A-ZÅÄÖ][\wåäöÅÄÖ-]+)?)/;
+const placeOf = (idea) => idea.match(PLACE)?.[2] || null;
+
+// Keenable lookup: a handful of candidates (local ones first), minus sources other passengers already used.
+// The caller picks the one that actually fits the founder's idea.
+async function lookUp(job, query) {
+  const place = placeOf(job.idea);
+  const queries = place ? [query] : [`${query} Finland`, query];
+  const lists = await Promise.all(queries.map((q) => keenable.search(q, { maxResults: 6 }).catch(() => [])));
+  const used = new Set((job.personas || []).map((p) => p.source?.url).filter(Boolean));
+  const seen = new Set();
+  const out = [];
+  for (const r of lists.flat()) {
+    if (!r.snippet || r.snippet.length < 60 || used.has(r.url) || seen.has(r.url)) continue;
+    seen.add(r.url);
+    out.push({ title: r.title, url: r.url, host: host(r.url), snippet: r.snippet.slice(0, 400), query });
+    if (out.length >= 6) break;
+  }
+  return out;
 }
 
-// a buyer question grounded in what Keenable found
-async function groundedQuestion(job, persona, found, context = "") {
+// Pick the web result that really fits the founder's idea and market, and ask a buyer question about it.
+// Returns { question, found } where found is the result used (or null if none fit).
+async function groundedQuestion(job, persona, results, context = "") {
+  if (!results.length) return { question: null, found: null };
+  const place = placeOf(job.idea) || "Finland and the Nordics";
   if (llm.enabled()) {
     const { data } = await llm.askJson(
       "eco",
-      `You are ${persona.name}, ${persona.who}, a potential buyer on a train to Lapland. You just looked the founder's market up on the web. Ask ONE sharp, honest buyer question (max 28 words) that uses a concrete detail from the web result (a price, a feature, a complaint, a competitor). Mention where you read it in a few words. Reply only with JSON.`,
-      `Founder's product: "${job.idea}".\n${context}\nWeb result you found (${found.host}): "${found.title}". ${found.snippet}\n\nJSON: {"question":""}`,
-      800
+      `You are ${persona.name}, ${persona.who}, a potential buyer on a train to Lapland. You just looked the founder's market up on the web. From the results, choose the ONE most relevant to the founder's actual product and to its market (${place}); skip results about unrelated businesses or far-away places that tell the founder nothing. Then ask ONE sharp, honest buyer question (max 28 words) using a concrete detail from it (a price, a feature, a complaint, a competitor) and say where you read it in a few words. If none is relevant, set pick to -1 and ask a good general buyer question instead. Reply only with JSON.`,
+      `Founder's product: "${job.idea}".\n${context}\nWeb results:\n${results.map((r, i) => `[${i}] ${r.host}: "${r.title}". ${r.snippet}`).join("\n")}\n\nJSON: {"pick":0,"question":""}`,
+      900
     );
-    if (data.question) return data.question;
+    const k = Number(data.pick);
+    return { question: data.question || null, found: Number.isInteger(k) && k >= 0 && k < results.length ? results[k] : null };
   }
-  return `I just looked it up: "${found.title.slice(0, 70)}" on ${found.host}. So what makes yours different, and why would I pay for it?`;
+  const found = results[0];
+  return { question: `I just looked it up: "${found.title.slice(0, 70)}" on ${found.host}. So what makes yours different, and why would I pay for it?`, found };
 }
 
 export async function generate(job) {
@@ -81,9 +101,10 @@ export async function generate(job) {
         const query = ANGLES[k % ANGLES.length](job.idea);
         say(job, p.name, `${p.mood} with Keenable… searching “${query}”`);
         try {
-          const found = await lookUp(query);
+          const results = await lookUp(job, query);
+          const { question, found } = await groundedQuestion(job, p, results);
+          if (question) p.opener = question;
           if (found) {
-            p.opener = await groundedQuestion(job, p, found);
             p.source = { title: found.title, url: found.url, host: found.host };
             say(job, p.name, `Found something on ${found.host}. Has a question for you.`, "found");
           }
@@ -121,20 +142,22 @@ export async function chat(job, persona, message) {
 
   // Keenable thinkers look up what you just said before they answer
   let found = null;
+  let candidates = [];
   if (persona.keenable) {
     const query = `${job.idea} ${keywords(message)}`.trim();
     persona.thinking = true;
     say(job, persona.name, `${persona.mood} with Keenable… searching “${query}”`);
     try {
-      found = await lookUp(query);
+      candidates = await lookUp(job, query);
     } catch (e) {
       console.warn("[passengers] keenable:", e.message);
     }
     persona.thinking = false;
-    if (found) persona.source = { title: found.title, url: found.url, host: found.host };
   }
 
   if (!llm.enabled()) {
+    found = candidates[0] || null;
+    if (found) persona.source = { title: found.title, url: found.url, host: found.host };
     const reaction = REACTIONS[kind][persona.history.length % 3];
     const next = found
       ? `But I just read on ${found.host}: "${found.title.slice(0, 70)}". How is yours better?`
@@ -145,14 +168,20 @@ export async function chat(job, persona, message) {
     persona.history.push({ from: persona.name, text: reply });
     return { reply, question: next, interest: persona.interest, wouldPay: null, source: found && persona.source };
   }
-  const web = found ? `\nYou just looked this up with Keenable on ${found.host}: "${found.title}". ${found.snippet}\nYour new question MUST use a concrete detail from it and mention where you read it.` : "";
+  const place = placeOf(job.idea) || "Finland and the Nordics";
+  const web = candidates.length
+    ? `\nYou just looked things up with Keenable:\n${candidates.map((r, i) => `[${i}] ${r.host}: "${r.title}". ${r.snippet}`).join("\n")}\nPick the ONE result most relevant to the founder's product and market (${place}) and use a concrete detail from it in your new question, saying where you read it; ignore unrelated businesses or far-away places. If none fits, set pick to -1 and don't cite anything.`
+    : "";
   const { data } = await llm.askJson(
     "eco",
     `You are ${persona.name}, ${persona.who}, chatting with a founder on a train to Lapland. Stay in character and be honest like a real buyer (not a cheerleader). Every reply: one short reaction to what the founder just said, then exactly ONE new clarifying question about their idea that helps them think it through (who it's for, the problem, alternatives, pricing, setup, data, integrations, the team). Never repeat a question already asked. Max 2 short sentences in total. Reply only with JSON.`,
-    `The founder's product: "${job.idea}".\nQuestions you already asked: ${JSON.stringify(persona.asked)}\nConversation so far:\n${persona.history.map((h) => `${h.from}: ${h.text}`).join("\n")}${web}\n\nReply to the founder. Then rate how likely you are to buy (0-100) and the most you'd pay per month in EUR (null if you wouldn't). JSON: {"reply":"reaction + new question","question":"just the new question","interest":0,"wouldPay":null}`,
+    `The founder's product: "${job.idea}".\nQuestions you already asked: ${JSON.stringify(persona.asked)}\nConversation so far:\n${persona.history.map((h) => `${h.from}: ${h.text}`).join("\n")}${web}\n\nReply to the founder. Then rate how likely you are to buy (0-100) and the most you'd pay per month in EUR (null if you wouldn't). JSON: {"reply":"reaction + new question","question":"just the new question","pick":-1,"interest":0,"wouldPay":null}`,
     1200
   );
   if (data.question) persona.asked.push(data.question);
+  const k = Number(data.pick);
+  found = Number.isInteger(k) && k >= 0 && k < candidates.length ? candidates[k] : null;
+  if (found) persona.source = { title: found.title, url: found.url, host: found.host };
   persona.interest = Math.max(0, Math.min(100, Number(data.interest) || 0));
   persona.wouldPay = data.wouldPay ?? null;
   persona.history.push({ from: persona.name, text: data.reply });
