@@ -1131,6 +1131,29 @@ export function buildWorld(scene) {
     auroras.push(a);
   }
 
+  // ---------- an occasional train passing the other way on the second track ----------
+  const passer = new THREE.Group();
+  const pWhite = mat(0xeef2f6), pGreen = mat(0x1f9d55), pDark = mat(0x1e293b), pGlass = mat(0x0b1220, { emissive: 0xffd9a0, emissiveIntensity: 0.35 });
+  for (let k = 0; k < 6; k++) {
+    const car = new THREE.Group();
+    const body = box(15.6, 3.1, 3.2, pWhite);
+    body.position.y = 1.55;
+    const stripe = box(15.7, 0.35, 3.25, pGreen);
+    stripe.position.y = 0.75;
+    const win = box(14.4, 0.8, 3.26, pGlass);
+    win.position.y = 2.0;
+    const skirt = box(15.6, 0.5, 3.0, pDark);
+    skirt.position.y = -0.2;
+    car.add(body, stripe, win, skirt);
+    if (k === 0) { const nose = box(1.6, 2.4, 3.0, pGreen); nose.position.set(-8.4, 1.2, 0); car.add(nose); }
+    car.position.x = k * 16.2;
+    passer.add(car);
+  }
+  passer.position.set(400, RAIL_TOP + 0.2, SIDING_Z);
+  passer.visible = false;
+  scene.add(passer);
+  let passerNext = 25 + Math.random() * 20; // seconds of riding until the next one
+
   // ---------- interaction ----------
   function nearestInteractable() {
     const cands = [...Object.values(agents), ...Object.values(passengers), conductor, ...extras, ...things, ...(mailRow.visible ? mailboxes : []), ...(helsinki.root.visible ? helsinki.things : []), ...(lodge.root.visible ? lodge.things : []), ...(santa.isUp() ? [santa.actor] : [])];
@@ -1268,6 +1291,15 @@ export function buildWorld(scene) {
     }
 
     const speed = 26 * speedNow;
+    // passing train: only while we're moving; it comes towards us, so it's fast relative to us
+    if (passer.visible) {
+      passer.position.x -= (speed + 32) * dt;
+      if (passer.position.x < -260) passer.visible = false;
+    } else if (speedNow > 0.6 && (passerNext -= dt) <= 0) {
+      passer.position.x = 170;
+      passer.visible = true;
+      passerNext = 40 + Math.random() * 35;
+    }
     for (const t of trees) {
       t.visible = !(clearX && speedNow < 0.05 && t.position.x > clearX[0] && t.position.x < clearX[1] && t.position.z > 0 && t.position.z < 40) &&
         !(speedNow < 0.05 && clearRects[stationName]?.some((r) => t.position.x > r.x0 && t.position.x < r.x1 && t.position.z > r.z0 && t.position.z < r.z1));
