@@ -494,3 +494,18 @@ body:has(#report:not(.hidden)) #snowfall { display: none; }
 .creem-launch { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; justify-content: space-between; padding: 12px 14px; border: 1.5px solid var(--aurora); border-radius: var(--r); background: rgba(94, 242, 181, 0.06); }
 .creem-launch small { display: block; color: var(--muted); font-size: 12.5px; margin-top: 2px; max-width: 520px; }
 .creem-launch #launch-result { flex-basis: 100%; font-size: 13px; }
+/* ---------- report v3: glanceable dashboard ---------- */
+.rp-verdict { font-size: 17px; color: white; margin: 2px 0 12px; }
+.kpi.hi { border-color: var(--aurora); background: rgba(94, 242, 181, 0.08); }
+.rp-block { margin: 14px 0 6px; }
+.rp-block h3 { margin: 0 0 8px; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 700; }
+.rp-block .price-tiers { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+.pt .inc { font-size: 13px; color: var(--muted); }
+.rp-block .creem-launch { padding: 8px 12px; }
+.rp-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.rp-tags a { padding: 4px 10px; border: 1px solid var(--line); border-radius: 99px; font-size: 13px; text-decoration: none; }
+.rp-block .rp-cards li { font-size: 13.5px; padding: 10px 10px 10px 38px; }
+.rp-more { margin-top: 14px; }
+.rp-more h4 { margin: 14px 0 6px; font-size: 13px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.rp-more h4:first-child { margin-top: 0; }
+.rp-receipt { margin: 14px 0 0; }
