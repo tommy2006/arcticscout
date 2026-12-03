@@ -144,3 +144,8 @@ h1 { font-size: clamp(22px, 3.2vw, 34px); margin: 0 0 8px; line-height: 1.15; }
 .verdict { border: 1px solid var(--line); border-radius: 12px; padding: 12px; background: white; font-size: 14px; }
 .bar { height: 8px; background: #e2e8f0; border-radius: 99px; overflow: hidden; margin: 6px 0; }
 .bar i { display: block; height: 100%; background: var(--vr-green); }
+#frost { position: absolute; inset: 0; opacity: 0; transition: opacity .6s; pointer-events: none;
+  background: radial-gradient(ellipse at center, transparent 45%, rgba(186,230,253,.55) 75%, rgba(240,249,255,.95) 100%); }
+#skip-walk { position: absolute; right: 14px; bottom: 40px; pointer-events: auto; background: rgba(15,23,42,.85); font-size: 13px; }
+.npc-label.mine { background: #ffb020; color: #1c1917; font-size: 13px; }
+.npc-label.small { font-size: 10px; opacity: .8; }

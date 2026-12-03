@@ -75,7 +75,7 @@ export async function run(job) {
       for (const [i, text] of (data.questions || []).slice(0, t.questions).entries()) {
         job.question = { id: `q${i}`, agent: i === 0 ? "sanna" : "liisa", text };
         say(job.question.agent, text, "question");
-        const deadline = Date.now() + 25000;
+        const deadline = Date.now() + 60000; // the player may still be on the platform
         while (!job.answers[job.question.id] && Date.now() < deadline) await sleep(300);
         const a = job.answers[job.question.id];
         clarifications.push({ q: text, a: a || "(no answer, use your judgment)" });

@@ -5,6 +5,10 @@ const L = 16; // carriage length
 const W = 3.6; // carriage width
 const GAP = 0.7;
 const carX = (i) => i * (L + GAP);
+const DOOR_LOCAL = L / 2 - 1.5; // door position within a passenger car (near wall)
+const DOOR_W = 1.3;
+const PLAT_Z0 = W / 2 + 0.25; // platform starts right outside the near wall
+const PLAT_Z1 = W / 2 + 15;
 const CARS = { "-1": ["Sauna · Avanto", "#7c4a1e"], 0: ["Eco", "#2f9e44"], 1: ["Extra · Extra Plus", "#c9a227"], 2: ["Ravintolavaunu", "#b45309"] };
 
 const mat = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.8, ...extra });
@@ -57,12 +61,27 @@ export function buildWorld(scene) {
       pil.position.set(x, 1.6, -W / 2);
       g.add(pil);
     }
-    // near wall: low only so the camera can look in
-    const nlow = box(L, 0.7, 0.12, wm);
-    nlow.position.set(0, 0.35, W / 2);
-    const nstripe = box(L, 0.14, 0.13, greenM);
-    nstripe.position.set(0, 0.64, W / 2);
-    g.add(nlow, nstripe);
+    // near wall: low only so the camera can look in; passenger cars have a door gap near the end
+    const hasDoor = i === 0 || i === 1;
+    const segs = hasDoor ? [[-L / 2, DOOR_LOCAL - DOOR_W / 2], [DOOR_LOCAL + DOOR_W / 2, L / 2]] : [[-L / 2, L / 2]];
+    for (const [a, b] of segs) {
+      const nlow = box(b - a, 0.7, 0.12, wm);
+      nlow.position.set((a + b) / 2, 0.35, W / 2);
+      const nstripe = box(b - a, 0.14, 0.13, greenM);
+      nstripe.position.set((a + b) / 2, 0.64, W / 2);
+      g.add(nlow, nstripe);
+    }
+    if (hasDoor) {
+      const frameM = mat(0xffb020, { emissive: 0xffb020, emissiveIntensity: 0.4 });
+      for (const s of [-1, 1]) {
+        const post = box(0.1, 2.2, 0.16, frameM);
+        post.position.set(DOOR_LOCAL + (s * DOOR_W) / 2, 1.1, W / 2);
+        g.add(post);
+      }
+      const step = box(DOOR_W, 0.08, 0.5, mat(0x9ca3af));
+      step.position.set(DOOR_LOCAL, -0.04, W / 2 + 0.2);
+      g.add(step);
+    }
     // end walls with a door gap in the middle
     for (const sx of [-1, 1])
       for (const sz of [-1, 1]) {
@@ -112,6 +131,110 @@ export function buildWorld(scene) {
       addSeat(rest, x + 0.8, z, mat(0x9a3412), 0.5, 2, "", true);
     }
   const things = buildFoods(rest);
+
+  // winter gear rack by the restaurant car entrance: jacket + boots for −25 °C in Rovaniemi
+  const rack = new THREE.Group();
+  const bar = box(1.4, 0.06, 0.06, mat(0x52525b));
+  bar.position.y = 1.9;
+  const legA = box(0.06, 1.9, 0.06, mat(0x52525b));
+  legA.position.set(-0.7, 0.95, 0);
+  const legB = legA.clone();
+  legB.position.x = 0.7;
+  rack.add(bar, legA, legB);
+  const jacketMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.28, 0.55, 4, 10), mat(0xdc2626));
+  jacketMesh.position.set(-0.3, 1.35, 0);
+  const bootsMesh = new THREE.Group();
+  for (const dx of [-0.1, 0.1]) { const b = box(0.14, 0.22, 0.3, mat(0x3f2a1d)); b.position.set(0.35 + dx, 0.11, 0); bootsMesh.add(b); }
+  rack.add(jacketMesh, bootsMesh);
+  rack.position.set(-6.8, 0, 1.3);
+  rest.add(rack);
+  const gearSign = makeSign("Talvivarusteet · Winter gear", "#1e3a8a");
+  gearSign.scale.set(0.6, 0.6, 1);
+  gearSign.position.set(-6.8, 2.3, 1.3);
+  gearSign.rotation.y = Math.PI;
+  rest.add(gearSign);
+  things.push(
+    { name: "Winter jacket", role: "Talvitakki · €149 (free for travellers)", kind: "gear", id: "jacket", info: "You put on a big red down jacket. Rovaniemi is −25 °C tonight.", mesh: jacketMesh },
+    { name: "Winter boots", role: "Talvisaappaat · €119 (free for travellers)", kind: "gear", id: "boots", info: "You put on felt-lined winter boots. Deep snow, no problem.", mesh: bootsMesh }
+  );
+
+  // ---------- station platform, station building, mailbox row ----------
+  const platM = mat(0x9ca3af);
+  const platform = box(carX(2) + L / 2 - (carX(-1) - L / 2) + 40, 0.6, PLAT_Z1 - PLAT_Z0, platM);
+  platform.position.set((carX(-1) - L / 2 + carX(2) + L / 2) / 2 - 8, -0.3, (PLAT_Z0 + PLAT_Z1) / 2);
+  platform.receiveShadow = true;
+  scene.add(platform);
+  const station = new THREE.Group();
+  const hallM = mat(0xb8b2a7);
+  const hall = box(14, 7, 9, hallM);
+  hall.position.set(0, 3.5, 0);
+  const roof = box(14.6, 0.6, 9.6, mat(0x334155));
+  roof.position.y = 7.2;
+  const tower = box(2.6, 14, 2.6, hallM);
+  tower.position.set(5, 7, -1);
+  const clock = new THREE.Mesh(new THREE.CircleGeometry(0.9, 32), mat(0xf8fafc));
+  clock.position.set(5, 12, 0.31);
+  const doorway = box(3, 4, 0.2, mat(0x1f2937));
+  doorway.position.set(-2, 2, 4.55);
+  station.add(hall, roof, tower, clock, doorway);
+  let stationSign = makeSign("HELSINKI", "#0f172a");
+  stationSign.scale.set(1.6, 1.6, 1);
+  stationSign.position.set(-2, 5.2, 4.62);
+  station.add(stationSign);
+  station.position.set(carX(-1) - L / 2 - 10, 0, PLAT_Z0 + 6);
+  station.rotation.y = Math.PI / 2;
+  scene.add(station);
+  // platform sign that names the station
+  const platSignPost = box(0.12, 2.4, 0.12, mat(0x1f2937));
+  platSignPost.position.set(carX(0) + 3, 1.2, PLAT_Z0 + 3);
+  scene.add(platSignPost);
+  let platSign = makeSign("Helsinki · Helsingfors", "#2f9e44");
+  platSign.position.set(carX(0) + 3, 2.55, PLAT_Z0 + 3);
+  scene.add(platSign);
+
+  // Rovaniemi only: a roadside row of family mailboxes, the way it's done in the countryside
+  const mailRow = new THREE.Group();
+  mailRow.visible = false;
+  scene.add(mailRow);
+  const families = ["Virtanen", "Korhonen", "Mäkinen", "Nieminen", "Mäkelä", "Hämäläinen", "Laine", "Heikkinen", "Koskinen", "Järvinen", "Lehtonen", "Saarinen", "Salminen", "Lahtinen"];
+  const boxColors = [0x15803d, 0xb91c1c, 0x1d4ed8, 0x6b7280, 0xca8a04, 0x0f766e];
+  const mailboxes = [];
+  const MINE = 9;
+  families.forEach((fam, k) => {
+    const mb = new THREE.Group();
+    const post = box(0.1, 1.1, 0.1, mat(0x5b3a1e));
+    post.position.y = 0.55;
+    const mine = k === MINE;
+    const bodyM = mine ? mat(0xffb020, { emissive: 0xffb020, emissiveIntensity: 0.6 }) : mat(boxColors[k % boxColors.length], { metalness: 0.4, roughness: 0.5 });
+    const body = box(0.45, 0.35, 0.6, bodyM);
+    body.position.y = 1.25;
+    const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.225, 0.225, 0.6, 14, 1, false, 0, Math.PI), bodyM);
+    lid.rotation.set(0, 0, Math.PI / 2);
+    lid.rotation.x = Math.PI / 2;
+    lid.position.y = 1.42;
+    lid.rotation.set(Math.PI / 2, 0, Math.PI / 2);
+    const cap = box(0.47, 0.06, 0.62, mat(0xf8fafc)); // snow on top
+    cap.position.y = 1.5;
+    mb.add(post, body, cap);
+    if (mine) {
+      const flag = box(0.04, 0.3, 0.12, mat(0xef4444));
+      flag.position.set(0.25, 1.5, 0.1);
+      const glow = new THREE.PointLight(0xffb020, 4, 4);
+      glow.position.y = 1.8;
+      mb.add(flag, glow);
+    }
+    mb.position.set(carX(1) - 2 + (k - MINE) * 0.9, 0, PLAT_Z1 - 1.5);
+    mailRow.add(mb);
+    mailboxes.push({ name: mine ? "Your mailbox" : fam, role: mine ? "Your report is inside" : "Postilaatikko", kind: mine ? "mailbox" : "thing", info: `The ${fam} family's mailbox. Not yours. Finns trust each other's mailboxes, so don't open it.`, mesh: mb, family: fam });
+  });
+  // snow drifts along the road
+  const driftM = mat(0xffffff, { roughness: 1 });
+  for (let k = 0; k < 40; k++) {
+    const d = new THREE.Mesh(new THREE.SphereGeometry(0.6 + Math.random() * 0.8, 10, 6), driftM);
+    d.scale.y = 0.25;
+    d.position.set(carX(1) - 14 + Math.random() * 26, 0, PLAT_Z0 + 2 + Math.random() * (PLAT_Z1 - PLAT_Z0 - 3));
+    mailRow.add(d);
+  }
 
   // ---------- sauna car: benches, kiuas, steam, avanto ice bath ----------
   const sauna = cars[-1];
@@ -302,7 +425,7 @@ export function buildWorld(scene) {
     cap.position.y = 3.0;
     t.add(trunk, crown, cap);
     t.scale.setScalar(0.7 + Math.random() * 1.1);
-    t.position.set(-100 + Math.random() * 220, -0.6, side * (5 + Math.random() * 45));
+    t.position.set(-100 + Math.random() * 220, -0.6, side > 0 ? PLAT_Z1 + 4 + Math.random() * 35 : -(5 + Math.random() * 45));
     t.userData = { cap, birch };
     scene.add(t);
     trees.push(t);
@@ -339,7 +462,7 @@ export function buildWorld(scene) {
 
   // ---------- interaction ----------
   function nearestInteractable() {
-    const cands = [...Object.values(agents), ...Object.values(passengers), conductor, ...extras, ...things];
+    const cands = [...Object.values(agents), ...Object.values(passengers), conductor, ...extras, ...things, ...(mailRow.visible ? mailboxes : [])];
     let best = null;
     let bestD = 1.7;
     for (const c of cands) {
@@ -348,6 +471,61 @@ export function buildWorld(scene) {
       if (d < bestD) { best = c; bestD = d; }
     }
     return best;
+  }
+
+  // ---------- walkable areas: inside the train, through open doors, on the platform ----------
+  let doorsOpen = true;
+  let stationName = "helsinki";
+  const gear = new Set();
+  const doorXs = [carX(0) + DOOR_LOCAL, carX(1) + DOOR_LOCAL];
+  function insideOk(x, z) {
+    if (x < carX(-1) - L / 2 + 0.5 || x > carX(2) + L / 2 - 0.5) return false;
+    const wide = x > carX(2) - L / 2 || x < carX(-1) + L / 2;
+    const inGap = [-1, 0, 1].some((i) => Math.abs(x - (carX(i) + L / 2 + GAP / 2)) < GAP / 2 + 0.2);
+    const zLim = inGap ? 0.35 : wide ? 1.4 : 0.42;
+    return Math.abs(z) <= zLim;
+  }
+  function canStand(x, z) {
+    if (insideOk(x, z)) return true;
+    if (!doorsOpen) return false;
+    if (doorXs.some((d) => Math.abs(x - d) < DOOR_W / 2 - 0.15) && z > -0.42 && z < PLAT_Z0 + 0.6) return true;
+    return z >= PLAT_Z0 + 0.3 && z <= PLAT_Z1 - 0.4 && x > carX(-1) - L / 2 - 14 && x < carX(2) + L / 2 + 4;
+  }
+  const isOutside = () => player.position.z > W / 2;
+  function setStation(name) {
+    stationName = name;
+    const label = name === "rovaniemi" ? "ROVANIEMI" : "HELSINKI";
+    station.remove(stationSign);
+    stationSign = makeSign(label, "#0f172a");
+    stationSign.scale.set(1.6, 1.6, 1);
+    stationSign.position.set(-2, 5.2, 4.62);
+    station.add(stationSign);
+    hallM.color.set(name === "rovaniemi" ? 0x8b5a2b : 0xb8b2a7);
+    scene.remove(platSign);
+    platSign = makeSign(name === "rovaniemi" ? "Rovaniemi · Napapiiri" : "Helsinki · Helsingfors", "#2f9e44");
+    platSign.position.set(carX(0) + 3, 2.55, PLAT_Z0 + 3);
+    scene.add(platSign);
+    platM.color.set(name === "rovaniemi" ? 0xf1f5f9 : 0x9ca3af);
+    mailRow.visible = name === "rovaniemi";
+  }
+  function wear(id) {
+    if (gear.has(id)) return false;
+    gear.add(id);
+    if (id === "jacket") {
+      const j = new THREE.Mesh(new THREE.CapsuleGeometry(0.3, 0.55, 4, 10), mat(0xdc2626));
+      j.position.y = 0.88;
+      const hood = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.07, 8, 16), mat(0xe5e7eb));
+      hood.rotation.x = Math.PI / 2;
+      hood.position.y = 1.32;
+      player.add(j, hood);
+    } else {
+      for (const leg of [player.userData.legL, player.userData.legR]) {
+        const b = box(0.2, 0.2, 0.26, mat(0x3f2a1d));
+        b.position.y = -0.2;
+        leg.add(b);
+      }
+    }
+    return true;
   }
 
   // ---------- per-frame ----------
@@ -418,15 +596,15 @@ export function buildWorld(scene) {
         (keys.has("s") || keys.has("arrowdown") ? 1 : 0) - (keys.has("w") || keys.has("arrowup") ? 1 : 0)
       );
       if (v.lengthSq()) {
-        v.normalize().multiplyScalar(4.2 * dt);
-        const nx = THREE.MathUtils.clamp(player.position.x + v.x, minX, maxX);
-        const wide = nx > carX(2) - L / 2 || nx < carX(-1) + L / 2;
-        const inGap = [-1, 0, 1].some((i) => Math.abs(nx - (carX(i) + L / 2 + GAP / 2)) < GAP / 2 + 0.2);
-        const zLim = inGap ? 0.35 : wide ? 1.4 : 0.42;
-        player.position.x = nx;
-        player.position.z = THREE.MathUtils.clamp(player.position.z + v.z, -zLim, zLim);
+        // deep snow + cold outside in Rovaniemi: slower without a jacket and boots
+        const mul = world.coldness() > 0 ? 0.4 + 0.3 * gear.size : stationName === "rovaniemi" && isOutside() ? 0.85 : 1;
+        v.normalize().multiplyScalar(4.2 * mul * dt);
+        const x = player.position.x, z = player.position.z;
+        if (canStand(x + v.x, z + v.z)) { player.position.x += v.x; player.position.z += v.z; }
+        else if (canStand(x + v.x, z)) player.position.x += v.x;
+        else if (canStand(x, z + v.z)) player.position.z += v.z;
         player.rotation.y = Math.atan2(v.x, v.z);
-        walkAnim(player, time);
+        walkAnim(player, time * mul);
       } else idleAnim(player);
     }
 
@@ -482,6 +660,12 @@ export function buildWorld(scene) {
     camTarget.lerp(new THREE.Vector3(player.position.x, 0.9, player.position.z), 1 - Math.exp(-dt * 5));
     camera.position.lerp(new THREE.Vector3(camTarget.x, 6.2, camTarget.z + 7.2), 1 - Math.exp(-dt * 4));
     camera.lookAt(camTarget);
+    // shivering: the camera shakes when you're out in the cold without proper gear
+    const c = world.coldness();
+    if (c > 0) {
+      camera.position.x += (Math.random() - 0.5) * 0.12 * c;
+      camera.position.y += (Math.random() - 0.5) * 0.12 * c;
+    }
   }
 
   const world = {
@@ -490,6 +674,18 @@ export function buildWorld(scene) {
     attachThingLabels: (fn) => { for (const f of [...things, ...extras]) fn(f); },
     setSpeed: (s) => (speedTarget = s),
     loyly: () => (steamBoost = 1),
+    gear, wear, setStation, isOutside,
+    setDoors: (open) => (doorsOpen = open),
+    // 0 = warm, 1 = freezing. Only outside in Rovaniemi; each piece of gear halves it.
+    coldness: () => (stationName === "rovaniemi" && isOutside() ? (2 - gear.size) / 2 : 0),
+    placeOnPlatform(tier) {
+      const d = tier === "eco" ? doorXs[0] : doorXs[1];
+      player.position.set(d - 4, 0, PLAT_Z0 + 3.5);
+      player.rotation.y = Math.PI;
+    },
+    doorFor: (tier) => new THREE.Vector3(tier === "eco" ? doorXs[0] : doorXs[1], 0, W / 2),
+    attachMailboxLabels: (fn) => mailboxes.forEach((m) => fn(m)),
+    myMailbox: () => mailboxes[MINE],
   };
   return world;
 }

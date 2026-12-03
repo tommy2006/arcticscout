@@ -25,6 +25,13 @@ The class names are the real VR (Finnish railways) classes.
   - Extra Comfort and Extra Plus are CREEM products; buying one opens a CREEM checkout, and the ride starts when the checkout is completed (confirmed by looking up the checkout, with a webhook endpoint as well).
   - At arrival, Extra Plus turns the AI's recommended pricing tiers into **real CREEM products with live checkout links** for the founder's own startup.
 
+### The journey
+
+1. **Helsinki, track 9.** You start on the platform outside the train and walk aboard through the glowing yellow door. The doors close and the train leaves.
+2. **The ride north.** Explore the train while your agents work (below).
+3. **Rovaniemi, −25 °C.** The doors open onto deep snow. Your report isn't handed to you: it's in **your mailbox by the road**, in a row of family mailboxes the way it's done in the Finnish countryside. Walk out, find the glowing box with the flag up, and press **E** or **O** to open it.
+4. **Dress for it.** Pick up a winter jacket and boots from the rack in the restaurant car. Without them you walk slower in the snow, the screen shivers and frost creeps in (one piece of gear halves the cold). If you're really stuck, a "Too cold? Open report now" button appears after 30 seconds.
+
 ### On the train
 
 - **Your agents** (Aino the search agent, Matti the pricing scout, Liisa the review reader, Juha the news watcher, Sanna the strategist) sit in the seats with glowing laptops. Speech bubbles and the feed show what each one finds. In Extra Plus they stand up, walk over and ask you clarifying questions.
@@ -45,7 +52,7 @@ cp .env.example .env    # then fill in the keys below
 npm run dev             # game on http://localhost:5173, API on :8787
 ```
 
-Controls: **WASD / arrows** to walk, **E** to talk or interact.
+Controls: **WASD / arrows** to walk, **E** to talk or interact, **O** to open your mailbox.
 
 ### Keys (`.env`)
 
