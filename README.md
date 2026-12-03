@@ -27,9 +27,9 @@ The class names are the real VR (Finnish railways) classes.
 
 ### The journey
 
-1. **Helsinki, track 9.** You start on the platform outside the train and walk aboard through the glowing yellow door. The doors close and the train leaves.
+1. **Helsinki Central.** You start on the square in front of the station, walk in through the main doors, cross the hall (the departures board says InterCity 23 to Rovaniemi, track 9) and board through the glowing yellow door. The doors close and the train leaves.
 2. **The ride north.** Explore the train while your agents work (below).
-3. **Rovaniemi, −25 °C.** The doors open onto deep snow. Your report isn't handed to you: it's in **your mailbox by the road**, in a row of family mailboxes the way it's done in the Finnish countryside. Walk out, find the glowing box with the flag up, and press **E** or **O** to open it.
+3. **Rovaniemi, −25 °C.** The doors open onto deep snow. Your report isn't handed to you: it's in **your mailbox along the path to Kaamos Lodge**, in a row of family mailboxes the way it's done in the Finnish countryside. Walk out, find the glowing box with the flag up, and press **E** or **O** to open it.
 4. **Dress for it.** Pick up a winter jacket and boots from the rack in the restaurant car. Without them you walk slower in the snow, the screen shivers and frost creeps in (one piece of gear halves the cold). If you're really stuck, a "Too cold? Open report now" button appears after 30 seconds.
 
 ### On the train
@@ -42,6 +42,18 @@ The class names are the real VR (Finnish railways) classes.
 - **The conductor speaks** (browser text-to-speech, Finnish and English; 🔊 toggles it).
 - Easter eggs: a sleeping passenger, a grumpy regular, and more.
 
+## The two venues and photo credits
+
+The journey starts at **Helsinki Central railway station** (square, main doors, the barrel-vaulted hall, out to track 9 where InterCity 23 waits) and ends at **Kaamos Lodge**, the NS27 finals venue: a snowy path from the platform past a row of family mailboxes to the lodge's rounded cabin pods. Both are modelled in code (`src/venues.js`) from these freely licensed photos on Wikimedia Commons, used as visual reference only (no photo is shipped in the game):
+
+- [Helsinki Central railway station facade - DSC03427.JPG](https://commons.wikimedia.org/wiki/File:Helsinki_Central_railway_station_facade_-_DSC03427.JPG) by Daderot, CC0 (public domain)
+- [Helsinki Central Station façade.jpg](https://commons.wikimedia.org/wiki/File:Helsinki_Central_Station_fa%C3%A7ade.jpg) by HartOve, CC BY 4.0
+- [Lascar Helsinki Central railway station (4548713619).jpg](https://commons.wikimedia.org/wiki/File:Lascar_Helsinki_Central_railway_station_(4548713619).jpg) (main hall) by Jorge Láscar, CC BY 2.0
+- [Lantern Carriers.jpg](https://commons.wikimedia.org/wiki/File:Lantern_Carriers.jpg) by Anna Kurmaeva, CC BY-SA 4.0
+- [Kaamos Lodge construction, Aavasaksa.jpg](https://commons.wikimedia.org/wiki/File:Kaamos_Lodge_construction,_Aavasaksa.jpg) by YosemiteYamper, CC BY-SA 4.0
+
+The station building itself was designed by Eliel Saarinen (completed 1919).
+
 ## Run it locally
 
 Requirements: Node.js 20+.
@@ -52,7 +64,7 @@ cp .env.example .env    # then fill in the keys below
 npm run dev             # game on http://localhost:5173, API on :8787
 ```
 
-Controls: **WASD / arrows** to walk, **E** to talk or interact, **O** to open your mailbox.
+Controls: **WASD / arrows** to walk, **Shift** to hurry, **E** to talk or interact, **O** to open your mailbox.
 
 ### Keys (`.env`)
 
