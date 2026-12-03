@@ -5,7 +5,7 @@ const safeUrl = (u) => (/^https?:\/\//i.test(u || "") ? esc(u) : "#");
 export function renderReport(journey, config) {
   const r = journey.report || { summary: "The research didn't finish. Try another ride.", competitors: [] };
   const tier = config.tiers[journey.tier];
-  let html = `<div class="r-meta">${esc(tier.label)} · “${esc(journey.idea)}” · ${r.sourcesCount ?? 0} web sources via Keenable${r.model ? ` · written by ${esc(r.model)}` : ""}</div>
+  let html = `<div class="r-meta">${esc(tier.label)} · ${r.sourcesCount ?? 0} sources${r.model ? ` · ${esc(r.model.split("-")[1] || r.model)}` : ""}</div>
     <p class="r-summary">${esc(r.summary)}</p>
     <div class="r-grid">${(r.competitors || [])
       .map(
@@ -39,7 +39,7 @@ export function renderReport(journey, config) {
     const talked = ps.filter((p) => p.talked && p.interest != null);
     const avg = talked.length ? Math.round(talked.reduce((a, p) => a + p.interest, 0) / talked.length) : null;
     html += `<div class="r-section"><h3>Passenger panel · would they buy?</h3>
-      <p>${talked.length ? `You pitched ${talked.length} of ${ps.length} passengers. Average buying intent: <b>${avg}%</b>.` : "You didn't talk to any passengers this time. Next ride, answer their questions to test your pitch."}</p>
+      <p>${talked.length ? `${talked.length}/${ps.length} pitched · average intent <b>${avg}%</b>` : "No pitches this ride. Talk to passengers next time."}</p>
       <div class="verdicts">${ps
         .map((p) => `<div class="verdict"><b>${esc(p.name)}</b> <small>${esc(p.who)}</small><div class="bar"><i style="width:${p.interest ?? 0}%"></i></div>${
           p.talked ? `${p.interest}% likely to buy${p.wouldPay ? ` · up to €${esc(p.wouldPay)}/mo` : ""}` : `Asked: “${esc(p.opener)}”`
@@ -47,10 +47,10 @@ export function renderReport(journey, config) {
         .join("")}</div></div>`;
   }
   if (journey.tier === "plus")
-    html += `<div class="r-section"><h3>Launch it</h3><p>Turn this research into a landing page with your positioning and pricing, ready to publish (or rebuild in Framer).</p>
+    html += `<div class="r-section"><h3>Launch it</h3><p>A landing page with your positioning and pricing.</p>
       <p><button id="make-landing">Build my landing page</button></p><div id="landing-result"></div></div>`;
   if (journey.tier !== "plus")
-    html += `<div class="upsell"><b>Want the full picture?</b> Extra Plus reads every pricing page, asks you clarifying questions, and builds a pricing plan you can launch in CREEM in one click. <button id="upgrade">Upgrade to Extra Plus · €10</button></div>`;
+    html += `<div class="upsell"><b>Go deeper: pricing history, strategy and a CREEM launch.</b> <button id="upgrade">Extra Plus · €10</button></div>`;
   if (journey.sources?.length)
     html += `<details class="sources"><summary>${journey.sources.length} sources</summary><ol>${journey.sources
       .slice(0, 80)

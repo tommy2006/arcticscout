@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { CSS2DRenderer, CSS2DObject } from "three/addons/renderers/CSS2DRenderer.js";
 import { buildWorld } from "./world.js";
 import { renderReport } from "./report.js";
+import "@fontsource/michroma/400.css"; // the wide display face for the Arctic Express wordmark, bundled so it works offline
 
 const $ = (id) => document.getElementById(id);
 const api = async (path, opts = {}) => {
@@ -188,22 +189,23 @@ async function initOffice() {
   }
   $("office-error").classList.add("hidden");
   document.title = config.productName;
-  document.querySelector(".logo").textContent = config.productName.toUpperCase();
+  document.querySelector(".logo").textContent = config.productName.toLowerCase();
   const t = config.tiers;
-  const card = (key, perks, cta) => `
+  // short model name for the chip: "claude-opus-5-5" -> "Opus"
+  const modelName = (id) => (id.split("-")[1] || id).replace(/^./, (c) => c.toUpperCase());
+  const card = (key, perk, cta) => `
     <div class="ticket ${key}">
-      ${key === "plus" ? '<span class="badge">MOST POPULAR · OPUS</span>' : ""}
-      <span class="cls">${t[key].label}</span>
-      <span class="price">${t[key].priceEur ? "€" + t[key].priceEur : "Free"}</span>
-      <ul>${perks.map((p) => `<li>${p}</li>`).join("")}</ul>
-      <span class="model">Agent model: ${config.models[key]}</span>
+      ${key === "plus" ? '<span class="badge">✦ Most popular</span>' : ""}
+      <div class="t-head"><span class="cls">${t[key].label}</span><span class="price">${t[key].priceEur ? "€" + t[key].priceEur : "Free"}</span></div>
+      <p class="perk">${perk}</p>
+      <span class="model">${modelName(config.models[key])}</span>
       <button data-tier="${key}">${cta}</button>
-      ${key !== "eco" && config.judgePass ? `<button class="judge" data-tier="${key}" data-judge="1">Judge pass (skip payment)</button>` : ""}
+      ${key !== "eco" && config.judgePass ? `<button class="judge" data-tier="${key}" data-judge="1">Judge pass</button>` : ""}
     </div>`;
   $("tickets").innerHTML =
-    card("eco", ["Quick web scan", `Top ${t.eco.competitors} competitors with links`, "Chat with fellow passengers (potential buyers)"], "Board for free") +
-    card("comfort", ["Deep research across 5 searches", `Up to ${t.comfort.competitors} competitors`, "Their pricing pages read for you", "Strengths, weaknesses, market notes"], "Buy ticket · €5") +
-    card("plus", ["Everything in Extra Comfort", "Agents walk over and ask you clarifying questions", "Competitor pricing history (Keenable Time Machine)", "Gaps, positioning and a pricing plan you launch in CREEM", "A launch-ready landing page"], "Buy ticket · €10");
+    card("eco", `Quick scan · top ${t.eco.competitors} competitors`, "Board free") +
+    card("comfort", `Deep research · ${t.comfort.competitors} competitors with pricing`, "Buy ticket") +
+    card("plus", "Everything + pricing history, strategy and a CREEM launch", "Buy ticket");
   $("tickets").addEventListener("click", (e) => {
     const b = e.target.closest("button[data-tier]");
     if (b) buy(b.dataset.tier, Boolean(b.dataset.judge), b);
@@ -679,7 +681,7 @@ function updateMap(p) {
   $("pct").textContent = `${Math.round(p * 100)}%`;
   $("progress-fill").style.width = `${(p * 100).toFixed(1)}%`;
   const next = STOPS.find(([, t]) => t > p + 0.001);
-  $("eta").textContent = disrupted ? "Stopped" : p >= 1 ? "Arrived" : p > 0.95 && !journey?.researchDone ? "Approaching Rovaniemi" : next ? next[0] : "Rovaniemi";
+  $("eta").textContent = disrupted ? "Stopped" : p >= 1 ? "Arrived" : p > 0.95 && !journey?.researchDone ? "Approaching Rovaniemi" : next ? `→ ${next[0]}` : "Rovaniemi";
   $("eta").classList.toggle("stopped", disrupted);
   // conductor announcements as we pass the stops
   for (const [n, t] of STOPS.slice(1, 3))
@@ -696,7 +698,8 @@ function tick() {
   const dt = Math.min(clock.getDelta(), 0.05);
   const now = performance.now();
   const p = journey ? rideProgress(now) : 0;
-  world.update(dt, journey ? p : 0.12 + 0.05 * Math.sin(now / 4000), keys, !dialog);
+  // before boarding the start screen shows the polar night with aurora, like the Arctic Express cover
+  world.update(dt, journey ? p : 0.93, keys, !dialog);
   if (journey && !journey.done) {
     updateMap(p);
     const near = world.nearestInteractable();
