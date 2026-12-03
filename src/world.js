@@ -1149,6 +1149,7 @@ export function buildWorld(scene) {
   let stationName = "helsinki";
   const gear = new Set();
   const doorXs = [carX(0) + DOOR_LOCAL, carX(1) + DOOR_LOCAL];
+  const extraBlockers = []; // obstacles added later: circles { x, z, r, station } or boxes { x0, x1, z0, z1, station }
   function insideOk(x, z) {
     if (x < carX(-1) - L / 2 + 0.5 || x > carX(2) + L / 2 - 0.5) return false;
     const wide = x > carX(2) - L / 2 || x < carX(-1) + L / 2;
@@ -1165,8 +1166,10 @@ export function buildWorld(scene) {
     // the open platform (not at Helsinki: there you go through the station hall)
     if (stationName !== "helsinki" && z >= PLAT_Z0 + 0.3 && z <= PLAT_Z1 - 0.4 && x > carX(-1) - L / 2 - 14 && x < carX(2) + L / 2 + 4) return true;
     const inRect = (r) => x > r.x0 && x < r.x1 && z > r.z0 && z < r.z1;
-    if (stationName === "helsinki" && helsinki.walk.some(inRect)) return true;
-    if (stationName === "rovaniemi" && lodge.walk.some(inRect)) return !lodge.blockers.some((b) => Math.hypot(x - b.x, z - b.z) < b.r);
+    const freeOf = () => !extraBlockers.some((b) => (b.station ? b.station === stationName : true) &&
+      (b.r ? Math.hypot(x - b.x, z - b.z) < b.r : x > b.x0 - 0.22 && x < b.x1 + 0.22 && z > b.z0 - 0.22 && z < b.z1 + 0.22));
+    if (stationName === "helsinki" && helsinki.walk.some(inRect)) return freeOf();
+    if (stationName === "rovaniemi" && lodge.walk.some(inRect)) return !lodge.blockers.some((b) => Math.hypot(x - b.x, z - b.z) < b.r) && freeOf();
     return false;
   }
   const isOutside = () => player.position.z > W / 2;
@@ -1192,6 +1195,13 @@ export function buildWorld(scene) {
     lodge.root.visible = name === "rovaniemi";
     if (name === "helsinki") santa.reset();
   }
+  const gearMeshes = [];
+  // a new journey starts in your ordinary clothes again
+  function resetGear() {
+    for (const m of gearMeshes) m.removeFromParent();
+    gearMeshes.length = 0;
+    gear.clear();
+  }
   function wear(id) {
     if (gear.has(id)) return false;
     gear.add(id);
@@ -1202,11 +1212,13 @@ export function buildWorld(scene) {
       hood.rotation.x = Math.PI / 2;
       hood.position.y = 1.32;
       player.add(j, hood);
+      gearMeshes.push(j, hood);
     } else {
       for (const leg of [player.userData.legL, player.userData.legR]) {
         const b = box(0.2, 0.2, 0.26, mat(0x3f2a1d));
         b.position.y = -0.2;
         leg.add(b);
+        gearMeshes.push(b);
       }
     }
     return true;
@@ -1296,12 +1308,19 @@ export function buildWorld(scene) {
         const jog = keys.has("shift") ? 1.7 : 1; // Shift to jog on the long walks
         v.normalize().multiplyScalar(4.2 * mul * jog * dt);
         const x = player.position.x, z = player.position.z;
+        const tryMove = (dx, dz) => (canStand(x + dx, z + dz) ? ((player.position.x += dx), (player.position.z += dz), true) : false);
+        const inTrain = Math.abs(z) < W / 2;
+        // drift toward the aisle centre line (at most as far as one step) while walking along the train
+        const toCentre = -Math.sign(z) * Math.min(Math.abs(z), Math.max(Math.abs(v.x), Math.abs(v.z)));
         if (!canStand(x, z)) {
           // safety net: if we're ever somewhere invalid, let any move that heads back to the aisle through
           if (Math.abs(z + v.z) < Math.abs(z)) { player.position.x += v.x; player.position.z += v.z; }
-        } else if (canStand(x + v.x, z + v.z)) { player.position.x += v.x; player.position.z += v.z; }
-        else if (canStand(x + v.x, z)) player.position.x += v.x;
-        else if (canStand(x, z + v.z)) player.position.z += v.z;
+          else if (inTrain && toCentre) player.position.z += toCentre;
+        } else if (tryMove(v.x, v.z)) { /* free move */ }
+        else if (tryMove(v.x, 0)) { /* slide along a wall */ }
+        else if (v.x && inTrain && tryMove(v.x, toCentre)) { /* narrow aisle or gangway: ease into it */ }
+        else if (v.z && tryMove(0, v.z)) { /* slide the other way */ }
+        else if (v.x && inTrain && toCentre) tryMove(0, toCentre);
         player.rotation.y = Math.atan2(v.x, v.z);
         walkAnim(player, time * mul);
       } else idleAnim(player);
@@ -1392,11 +1411,14 @@ export function buildWorld(scene) {
 
   const world = {
     player, agents, passengers, conductor, pertti, sleeper, server, extras, things, tier: "eco",
+    // for the Christmas decorations (src/christmas.js)
+    handles: { cars, carX, L, W, DOOR_LOCAL, helsinki, helsinkiBox: { cx: hcx, zFront: PLAT_Z1 - 3, zBack: PLAT_Z0 + 0.3 }, lodge, LODGE_X0, snowMaterial: snowM,
+      cabinLights, lightStripM, extraBlockers, PLAT_Z0, station: () => stationName },
     seatPlayer, setupAgents, setupPassengers, nearestInteractable, update, followCamera,
     attachThingLabels: (fn) => { for (const f of [...things, ...extras]) fn(f); },
     setSpeed: (s) => (speedTarget = s),
     loyly: () => (steamBoost = 1),
-    gear, wear, setStation, isOutside,
+    gear, wear, resetGear, setStation, isOutside,
     // Closing the doors never traps the player in the doorway: step them into the aisle.
     setDoors(open) {
       doorsOpen = open;

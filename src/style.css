@@ -329,3 +329,71 @@ kbd {
   #help { display: none; }
   #disruption { top: auto; bottom: 120px; width: calc(100vw - 32px); }
 }
+
+/* ---------- Christmas edition ---------- */
+:root { --xmas-red: #e11d48; --xmas-red-deep: #9f1239; --xmas-gold: #f5c542; --candy: repeating-linear-gradient(-45deg, #e11d48 0 9px, #fff7f0 9px 18px); }
+.xmas-tag {
+  display: inline-block; margin-right: 8px; padding: 2px 9px 3px; border-radius: 999px; font-weight: 700; font-size: 12px;
+  letter-spacing: 0.06em; text-transform: uppercase; color: #fff; background: var(--xmas-red); box-shadow: 0 0 16px rgba(225, 29, 72, 0.55);
+}
+/* candy-cane edge on the ticket office and the report */
+.office-panel, .report-panel { position: relative; }
+.office-panel::before, .report-panel::before {
+  content: ""; position: absolute; left: 18px; right: 18px; top: -1px; height: 5px; border-radius: 0 0 6px 6px; background: var(--candy);
+}
+.ticket.plus { border-color: var(--xmas-gold); box-shadow: 0 0 0 1px rgba(245, 197, 66, 0.25), 0 0 28px rgba(245, 197, 66, 0.15); }
+.ticket .badge { background: var(--xmas-red); color: #fff; }
+.ticket .badge::before { content: "★ "; color: var(--xmas-gold); }
+
+/* a string of fairy lights above the ticket panel */
+.xmas-lights { position: relative; width: min(900px, 96%); height: 34px; margin-bottom: -26px; z-index: 2; pointer-events: none; }
+.xmas-lights svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.xmas-lights i {
+  position: absolute; top: 0; width: 9px; height: 13px; margin-left: -4.5px; border-radius: 50% 50% 45% 45%;
+  background: var(--c); box-shadow: 0 0 10px 2px var(--c), 0 0 22px 4px color-mix(in srgb, var(--c) 45%, transparent);
+  animation: twinkle 2.4s ease-in-out infinite; animation-delay: var(--d);
+}
+.xmas-lights i::before { content: ""; position: absolute; top: -4px; left: 2px; width: 5px; height: 5px; border-radius: 1px; background: #1f2937; }
+@keyframes twinkle { 0%, 100% { opacity: 1; filter: brightness(1.15); } 50% { opacity: 0.45; filter: brightness(0.7); } }
+
+/* gentle snowfall over the menus (the 3D scene has its own) */
+#snowfall { position: fixed; inset: 0; pointer-events: none; z-index: 30; overflow: hidden; }
+#snowfall span {
+  position: absolute; top: -12px; width: var(--s); height: var(--s); border-radius: 50%; background: #fff; opacity: var(--o);
+  filter: blur(0.6px); animation: snowfall var(--t) linear infinite; animation-delay: var(--d);
+}
+@keyframes snowfall {
+  from { transform: translate3d(0, -12px, 0); }
+  to { transform: translate3d(var(--x), 105vh, 0); }
+}
+body.riding #snowfall { display: none; }
+
+/* HUD touches */
+#journey-card { position: absolute; }
+#journey-card::before { content: ""; position: absolute; left: 14px; right: 14px; top: -1px; height: 4px; border-radius: 0 0 5px 5px; background: var(--candy); }
+#journey-card::after { content: "🎄"; position: absolute; top: -14px; left: -10px; font-size: 24px; filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.5)); }
+.arr-sub { color: var(--xmas-gold) !important; }
+@media (prefers-reduced-motion: reduce) { #snowfall, .xmas-lights i { animation: none; } #snowfall { display: none; } }
+
+/* ---------- wayfinding (guide.js) ---------- */
+#guide {
+  position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: 8px; pointer-events: none;
+  margin: -22px 0 0 -18px; padding: 6px 12px 6px 8px; border-radius: 999px; z-index: 6;
+  background: rgba(11, 23, 48, 0.86); border: 1.5px solid #ffd25e; box-shadow: 0 0 18px rgba(255, 210, 94, 0.35);
+  color: #fff; font-size: 13px; white-space: nowrap; transition: opacity 0.2s;
+}
+#guide .g-arrow { color: #ffd25e; font-size: 18px; line-height: 1; transition: transform 0.15s; }
+#guide .g-text { display: flex; flex-direction: column; line-height: 1.15; }
+#guide .g-text b { font-weight: 700; }
+#guide .g-text span { font-size: 11px; color: #ffe7a8; }
+#guide:not(.edge) { animation: guideBob 1.4s ease-in-out infinite; }
+@keyframes guideBob { 50% { margin-top: -28px; } }
+#guide-toast {
+  position: absolute; left: 50%; top: 92px; transform: translateX(-50%); max-width: min(560px, 90vw); text-align: center;
+  padding: 12px 18px; border-radius: 14px; font-size: 17px; color: #fff; pointer-events: none; z-index: 7;
+  background: rgba(11, 23, 48, 0.9); border: 1.5px solid #ffd25e; box-shadow: 0 10px 40px rgba(0, 0, 0, 0.45), 0 0 30px rgba(255, 210, 94, 0.25);
+  animation: toastIn 0.35s ease-out;
+}
+#guide-toast small { display: block; margin-top: 6px; font-size: 13px; color: #cfe0ff; }
+#guide-toast .g-gold { color: #ffd25e; font-weight: 700; }
+@keyframes toastIn { from { opacity: 0; transform: translate(-50%, -10px); } }

@@ -2,6 +2,8 @@ import * as THREE from "three";
 import { CSS2DRenderer, CSS2DObject } from "three/addons/renderers/CSS2DRenderer.js";
 import { buildWorld } from "./world.js";
 import { renderReport } from "./report.js";
+import { addChristmas } from "./christmas.js";
+import { addGuide } from "./guide.js";
 import "@fontsource/michroma/400.css"; // the wide display face for the Arctic Express wordmark, bundled so it works offline
 
 const $ = (id) => document.getElementById(id);
@@ -32,11 +34,16 @@ function resize() {
   labels.setSize(innerWidth, innerHeight);
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
+  window.__xmas?.setSize(innerWidth, innerHeight);
 }
 addEventListener("resize", resize);
 resize();
 const world = buildWorld(scene);
 window.__world = world; // handy for debugging in the console
+const xmas = addChristmas({ scene, world, renderer, camera }); // decorations + bloom, see christmas.js
+window.__xmas = xmas;
+const guide = addGuide({ scene, world, camera }); // arrows + beacon + pointer to the next goal, see guide.js
+xmas.setSize(innerWidth, innerHeight);
 
 // ---------- state ----------
 let config = null;
@@ -307,6 +314,7 @@ function board(id, tier, idea) {
   showHelp(true);
   clearTimeout(helpTimer);
   helpTimer = setTimeout(() => showHelp(false), 12000);
+  world.resetGear();
   world.setupAgents(tier, config.agents, (a) => nameTag(a, `${a.name} <small>${a.role}</small>`));
   world.setStation("helsinki");
   world.setDoors(true);
@@ -776,6 +784,8 @@ function tick() {
   const p = journey ? rideProgress(now, dt) : 0;
   // before boarding the start screen shows the polar night with aurora, like the Arctic Express cover
   world.update(dt, journey ? p : 0.93, keys, !dialog);
+  xmas.update(dt, journey ? p : 0.93);
+  guide.update(dt, journey);
   if (journey && !journey.done) {
     updateMap(p);
     const near = world.nearestInteractable();
@@ -803,7 +813,7 @@ function tick() {
     }
   }
   world.followCamera(camera, dt, Boolean(journey));
-  renderer.render(scene, camera);
+  xmas.render();
   labels.render(scene, camera);
   requestAnimationFrame(tick);
 }
