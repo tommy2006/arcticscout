@@ -4,6 +4,8 @@ import { buildWorld } from "./world.js";
 import { renderReport, reportMarkdown, reportFileHtml, download, fileSlug } from "./report.js";
 import { addChristmas } from "./christmas.js";
 import { addGuide } from "./guide.js";
+import { addOpenWorld } from "./ow/core.js";
+import { addOcclusion } from "./occlusion.js";
 import "@fontsource/michroma/400.css"; // the wide display face for the Arctic Express wordmark, bundled so it works offline
 
 const $ = (id) => document.getElementById(id);
@@ -43,6 +45,10 @@ addEventListener("resize", resize);
 resize();
 const world = buildWorld(scene);
 window.__world = world; // handy for debugging in the console
+const ow = addOpenWorld({ scene, world, camera }); // the open-world districts at both stations, see src/ow
+const occ = addOcclusion({ scene, world, camera }); // fade props / x-ray the player when something hides them
+window.__occ = occ.debug;
+window.__ow = ow;
 const xmas = addChristmas({ scene, world, renderer, camera }); // decorations + bloom, see christmas.js
 window.__xmas = xmas;
 const guide = addGuide({ scene, world, camera }); // arrows + beacon + pointer to the next goal, see guide.js
@@ -320,6 +326,7 @@ function board(id, tier, idea) {
   clearTimeout(helpTimer);
   helpTimer = setTimeout(() => showHelp(false), 12000);
   world.resetGear();
+  ow.onBoard();
   world.setupAgents(tier, config.agents, (a) => nameTag(a, `${a.name} <small>${a.role}</small>`));
   world.setStation("helsinki");
   world.setDoors(true);
@@ -379,6 +386,7 @@ function arriveAtStation() {
       (world.gear.size < 2 ? " It's minus twenty-five out there, so grab a jacket and boots from the restaurant car first." : " Enjoy the snow!")
   );
   // easter egg: Santa tumbles off his sleigh onto the platform right outside your window
+  ow.onArrive();
   world.santaFall((santa, line) => {
     santa.label ||= nameTag(santa, "Santa Claus");
     say(santa, line);
@@ -634,6 +642,7 @@ addEventListener("keydown", (e) => {
   if (document.activeElement?.tagName === "INPUT") return;
   const k = e.key.toLowerCase();
   keys.add(k);
+  if (ow.onKey(k, journey)) { e.preventDefault(); return; }
   if (journey && !journey.done && k === "tab") {
     e.preventDefault();
     return toggleLog();
@@ -654,6 +663,7 @@ addEventListener("keydown", (e) => {
     $("dialog-text").innerHTML += sourceLine(p);
     return;
   }
+  if (near.kind === "activity") return near.use?.();
   if (near.kind === "mailbox") return openMailbox();
   if (near.kind === "gear") {
     const isNew = world.wear(near.id);
@@ -913,7 +923,8 @@ function tick() {
   const now = performance.now();
   const p = journey ? rideProgress(now, dt) : 0;
   // before boarding the start screen shows the polar night with aurora, like the Arctic Express cover
-  world.update(dt, journey ? p : 0.93, keys, !dialog);
+  world.update(dt, journey ? p : 0.93, keys, !dialog && !ow.busy());
+  ow.update(dt, journey);
   xmas.update(dt, journey ? p : 0.93);
   guide.update(dt, journey);
   if (journey && !journey.done) {
@@ -922,8 +933,8 @@ function tick() {
     $("hint").classList.toggle("hidden", !near || Boolean(dialog));
     if (near && near !== lastHint) {
       lastHint = near;
-      const verb =
-        near.kind === "food" || near.kind === "thing" ? "Look at" : near.kind === "loyly" ? "Use the" : near.kind === "gear" ? "Put on the" : near.kind === "mailbox" ? "Open" : "Talk to";
+      const verb = near.verb ||
+        (near.kind === "food" || near.kind === "thing" ? "Look at" : near.kind === "loyly" ? "Use the" : near.kind === "gear" ? "Put on the" : near.kind === "mailbox" ? "Open" : "Talk to");
       $("hint").innerHTML = `<kbd>E</kbd> ${verb} <b>${escapeHtml(near.name)}</b>`;
     }
     if (!near) lastHint = null;
@@ -936,14 +947,16 @@ function tick() {
     if (journey.phase === "platform" && !near && !dialog) {
       $("hint").classList.remove("hidden");
       const where = world.area();
-      $("hint").textContent = where === "square" ? "Helsinki Central: walk in through the main doors" : where === "hall" ? "Track 9 is through the gates in the back wall. Board at the yellow door" : "Board through the glowing yellow door";
+      $("hint").textContent = where === "town" ? ow.hint() : where === "square" ? "Helsinki Central: walk in through the main doors" : where === "hall" ? "Track 9 is through the gates in the back wall. Board at the yellow door" : "Board through the glowing yellow door";
     }
     if (journey.phase === "arrived" && !near && !dialog) {
       $("hint").classList.remove("hidden");
-      $("hint").textContent = world.isOutside() ? (cold > 0 ? "Brrr, −25 °C. Follow the path to Kaamos Lodge (→), your mailbox glows on the way" : "Follow the path to Kaamos Lodge (→), your mailbox glows on the way") : "Rovaniemi! Step out through the yellow door";
+      $("hint").textContent = world.area() === "town" ? ow.hint() : world.isOutside() ? (cold > 0 ? "Brrr, −25 °C. Follow the path to Kaamos Lodge (→), your mailbox glows on the way" : "Follow the path to Kaamos Lodge (→), your mailbox glows on the way") : "Rovaniemi! Step out through the yellow door";
     }
   }
   world.followCamera(camera, dt, Boolean(journey));
+  if (journey && !journey.done) ow.afterCamera(camera, dt);
+  occ.update(dt, Boolean(journey) && !journey.done);
   xmas.render();
   labels.render(scene, camera);
   requestAnimationFrame(tick);

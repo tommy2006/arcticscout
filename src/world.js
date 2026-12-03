@@ -1137,6 +1137,8 @@ export function buildWorld(scene) {
     let best = null;
     let bestD = 1.7;
     for (const c of cands) {
+      if (c.station && c.station !== stationName) continue;
+      if (c.enabled && !c.enabled()) continue;
       const p = c.mesh.getWorldPosition(new THREE.Vector3());
       const d = Math.hypot(p.x - player.position.x, p.z - player.position.z) - (c.kind === "staff" ? 1.0 : 0);
       if (d < bestD) { best = c; bestD = d; }
@@ -1149,6 +1151,9 @@ export function buildWorld(scene) {
   let stationName = "helsinki";
   const gear = new Set();
   const doorXs = [carX(0) + DOOR_LOCAL, carX(1) + DOOR_LOCAL];
+  const extraWalk = { helsinki: [], rovaniemi: [] }; // open-world walkable rects { x0, x1, z0, z1 } per station (src/ow)
+  const clearRects = { helsinki: [], rovaniemi: [] }; // hide the scrolling scenery trees here while stopped
+  let warmth = () => 1; // multiplier on the cold (glögi, wool socks, a campfire), set by src/ow
   const extraBlockers = []; // obstacles added later: circles { x, z, r, station } or boxes { x0, x1, z0, z1, station }
   function insideOk(x, z) {
     if (x < carX(-1) - L / 2 + 0.5 || x > carX(2) + L / 2 - 0.5) return false;
@@ -1170,6 +1175,7 @@ export function buildWorld(scene) {
       (b.r ? Math.hypot(x - b.x, z - b.z) < b.r : x > b.x0 - 0.22 && x < b.x1 + 0.22 && z > b.z0 - 0.22 && z < b.z1 + 0.22));
     if (stationName === "helsinki" && helsinki.walk.some(inRect)) return freeOf();
     if (stationName === "rovaniemi" && lodge.walk.some(inRect)) return !lodge.blockers.some((b) => Math.hypot(x - b.x, z - b.z) < b.r) && freeOf();
+    if (extraWalk[stationName]?.some(inRect)) return freeOf() && (stationName !== "rovaniemi" || !lodge.blockers.some((b) => Math.hypot(x - b.x, z - b.z) < b.r));
     return false;
   }
   const isOutside = () => player.position.z > W / 2;
@@ -1263,7 +1269,8 @@ export function buildWorld(scene) {
 
     const speed = 26 * speedNow;
     for (const t of trees) {
-      t.visible = !(clearX && speedNow < 0.05 && t.position.x > clearX[0] && t.position.x < clearX[1] && t.position.z > 0 && t.position.z < 40);
+      t.visible = !(clearX && speedNow < 0.05 && t.position.x > clearX[0] && t.position.x < clearX[1] && t.position.z > 0 && t.position.z < 40) &&
+        !(speedNow < 0.05 && clearRects[stationName]?.some((r) => t.position.x > r.x0 && t.position.x < r.x1 && t.position.z > r.z0 && t.position.z < r.z1));
       t.position.x -= speed * dt * (Math.abs(t.position.z) < 15 ? 1 : 0.6);
       if (t.position.x < -100) t.position.x += 220;
       t.userData.cap.visible = snow > 0.25 && !t.userData.birch;
@@ -1394,7 +1401,7 @@ export function buildWorld(scene) {
     // wider shot outside the big buildings so the station facade and the lodge fit on screen
     const where = world.area();
     const [camY, camZ, lookY, lookZ] =
-      where === "square" ? [8, 12, 4, -3] : where === "lodge" ? [7, 11, 2.5, -2] : where === "hall" ? [4.6, 8, 3.6, -4] : [6.2, 7.2, 0, 0];
+      where === "town" ? [9, 12, 1.5, -2.5] : where === "square" ? [8, 12, 4, -3] : where === "lodge" ? [7, 11, 2.5, -2] : where === "hall" ? [4.6, 8, 3.6, -4] : [6.2, 7.2, 0, 0];
     const k = snapCam ? 1 : 1 - Math.exp(-dt * 3); // cut, don't fly, when the journey starts
     if (snapCam) camTarget.set(player.position.x, 0.9, player.position.z);
     snapCam = false;
@@ -1412,7 +1419,7 @@ export function buildWorld(scene) {
   const world = {
     player, agents, passengers, conductor, pertti, sleeper, server, extras, things, tier: "eco",
     // for the Christmas decorations (src/christmas.js)
-    handles: { cars, carX, L, W, DOOR_LOCAL, helsinki, helsinkiBox: { cx: hcx, zFront: PLAT_Z1 - 3, zBack: PLAT_Z0 + 0.3 }, lodge, LODGE_X0, snowMaterial: snowM,
+    handles: { cars, carX, L, W, DOOR_LOCAL, helsinki, helsinkiBox: { cx: hcx, zFront: PLAT_Z1 - 3, zBack: PLAT_Z0 + 0.3 }, lodge, LODGE_X0, snowMaterial: snowM, extraWalk, clearRects, canStand, setWarmth: (fn) => (warmth = fn), PLAT_Z1, GROUND_Y,
       cabinLights, lightStripM, extraBlockers, PLAT_Z0, station: () => stationName },
     seatPlayer, setupAgents, setupPassengers, nearestInteractable, update, followCamera,
     attachThingLabels: (fn) => { for (const f of [...things, ...extras]) fn(f); },
@@ -1427,7 +1434,7 @@ export function buildWorld(scene) {
     },
     isAboard: () => insideOk(player.position.x, player.position.z),
     // 0 = warm, 1 = freezing. Only outside in Rovaniemi; each piece of gear halves it.
-    coldness: () => (stationName === "rovaniemi" && isOutside() ? (2 - gear.size) / 2 : 0),
+    coldness: () => (stationName === "rovaniemi" && isOutside() ? ((2 - gear.size) / 2) * warmth() : 0),
     // Santa tumbles off his sleigh onto the platform beside you as the train pulls in
     santaFall(cb) {
       const x = THREE.MathUtils.clamp(player.position.x + 5, carX(-1), carX(2) + L / 2);
@@ -1438,8 +1445,11 @@ export function buildWorld(scene) {
       const { x, z } = player.position;
       if (Math.abs(z) <= W / 2) return "train";
       if (stationName === "helsinki" && helsinki.inHall(x, z)) return "hall";
+      if (stationName === "helsinki" && z > PLAT_Z1 - 3 && z < PLAT_Z1 + 3.6 && Math.abs(x - hcx) < 15.6) return "square";
+      if (stationName === "rovaniemi" && x > LODGE_X0 - 1 && z < 17.2) return "lodge";
+      const inR = (r) => x > r.x0 && x < r.x1 && z > r.z0 && z < r.z1;
+      if (extraWalk[stationName]?.some(inR)) return "town";
       if (stationName === "helsinki" && z > PLAT_Z1 - 3) return "square";
-      if (stationName === "rovaniemi" && x > LODGE_X0 - 1) return "lodge";
       return "platform";
     },
     placeOnPlatform(tier) {

@@ -58,13 +58,13 @@ export function addGuide({ scene, world, camera }) {
   {
     const st = "helsinki";
     const zMid = (zFront + zBack) / 2 + 1.6;
-    for (const bx of [cx - 6, cx - 1, cx + 4]) H.extraBlockers.push({ x0: bx - 1.1, x1: bx + 1.1, z0: zMid - 0.3, z1: zMid + 0.3, station: st });
+    for (const bx of [cx - 6.6, cx - 3.8, cx + 4]) H.extraBlockers.push({ x0: bx - 1.1, x1: bx + 1.1, z0: zMid - 0.3, z1: zMid + 0.3, station: st });
     const xMin = cx - 11.5;
     H.extraBlockers.push({ x0: xMin + 1.0, x1: xMin + 3.4, z0: zFront - 2.9, z1: zFront - 1.5, station: st }); // kiosk
     const tmp = new THREE.Vector3();
     H.helsinki.root.traverse((o) => {
       const head = o.isGroup && o.children.find((c) => c.isMesh && c.geometry?.type === "SphereGeometry" && c.geometry.parameters.radius === 0.2 && Math.abs(c.position.y - 1.5) < 0.05);
-      if (!head) return;
+      if (!head || o.userData.noBlock) return;
       o.getWorldPosition(tmp);
       H.extraBlockers.push({ x: tmp.x, z: tmp.z, r: 0.45, station: st });
     });
@@ -155,6 +155,8 @@ export function addGuide({ scene, world, camera }) {
       // through the doors, down the gap between the middle and right benches, then to your gate
       const route = [v3(cx, zFront + 3.2), v3(cx, zFront - 1.2), v3(cx + 1.6, zFront - 2.6), v3(cx + 1.6, zBack + 6.2), v3(door.x, zBack + 2.2), v3(door.x, zBack - 0.2), v3(door.x, 0.15)];
       if (area === "square") return { route, goal: v3(cx, zFront - 0.4), name: "Station entrance", sub: "Helsinki Central", beaconY: 0.02 };
+      // out exploring town: just the pointer and the beacon, no arrows painted across the streets
+      if (area === "town") return { route, goal: v3(cx, zFront - 0.4), name: "Helsinki Central", sub: "Track 9 · when you're ready", beaconY: 0.02, noArrows: true, labelY: 0.4 };
       return { route, goal: v3(door.x, 0.2), name: journey.tier === "eco" ? "Track 9 · Eco door" : "Track 9 · Extra door", sub: "Board the train", beaconY: 0.02 };
     }
     if (journey.phase === "arrived" && station === "rovaniemi") {
@@ -227,11 +229,21 @@ export function addGuide({ scene, world, camera }) {
     const groundY = H.station() === "helsinki" ? 0.06 : 0.07;
     // arrows: from just ahead of the player to the goal, flowing toward it
     const { segs, total } = routeLengths(pl.route);
+    // far from the route (exploring): no ground arrows, the pointer and beacon still show the way
+    const offRoute = pl.noArrows || (() => {
+      const pp = world.player.position;
+      return !segs.some((sg) => {
+        const ab = new THREE.Vector3().subVectors(sg.b, sg.a);
+        const t = THREE.MathUtils.clamp(new THREE.Vector3().subVectors(pp, sg.a).setY(0).dot(ab) / (sg.len * sg.len || 1), 0, 1);
+        const cpt = sg.a.clone().addScaledVector(ab, t);
+        return Math.hypot(cpt.x - pp.x, cpt.z - pp.z) < 8;
+      });
+    })();
     const from = progressOn(segs, world.player.position) + 0.8;
     const SP = 1.1;
     const flow = (time * 1.6) % SP;
     let n = 0;
-    for (let s = Math.ceil(from / SP) * SP + flow - SP; s < total - 0.3 && n < MAX; s += SP) {
+    for (let s = Math.ceil(from / SP) * SP + flow - SP; !offRoute && s < total - 0.3 && n < MAX; s += SP) {
       if (s < from) continue;
       const { p, dir } = pointAt(segs, s);
       q.setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir);
@@ -258,7 +270,7 @@ export function addGuide({ scene, world, camera }) {
 
     // pointer on screen
     const dist = Math.hypot(pl.goal.x - world.player.position.x, pl.goal.z - world.player.position.z);
-    proj.set(pl.goal.x, 2.2, pl.goal.z).project(camera);
+    proj.set(pl.goal.x, pl.labelY ?? 2.2, pl.goal.z).project(camera);
     const behind = proj.z > 1;
     let sx = (proj.x * 0.5 + 0.5) * innerWidth;
     let sy = (-proj.y * 0.5 + 0.5) * innerHeight;

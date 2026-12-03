@@ -515,7 +515,7 @@ export function addChristmas({ scene, world, renderer, camera }) {
     hallTree.position.set(cx - 8.3, 0, zBack + 5.2); // left of the hall, clear of the walk to the gates
     root.add(hallTree);
     H.extraBlockers.push({ x: cx - 8.3, z: zBack + 5.2, r: 1.5, station: "helsinki" });
-    world.things.push({ name: "Joulukuusi", role: "Christmas tree", kind: "thing", mesh: hallTree,
+    world.things.push({ name: "Joulukuusi", role: "Christmas tree", kind: "thing", station: "helsinki", mesh: hallTree,
       info: "Hyvää joulua! Finnish families bring the tree in on 23 or 24 December and light the candles on Christmas Eve, right after the 'Christmas peace' is declared in Turku at noon." });
     for (const [dx, y] of [[-6, 6.8], [0, 7.6], [6, 6.8]]) {
       const hm = himmeli(0.45);
@@ -557,7 +557,7 @@ export function addChristmas({ scene, world, renderer, camera }) {
       root.add(r);
     }
     blockers.push({ x: X0 + 21, z: 4.2, r: 2.4 });
-    world.things.push({ name: "Joulupukki", role: "Santa Claus · Korvatunturi", kind: "thing", mesh: santa,
+    world.things.push({ name: "Joulupukki", role: "Santa Claus · Korvatunturi", kind: "thing", station: "rovaniemi", mesh: santa,
       info: "Ho ho hoo! Hyvää joulua! Rovaniemi is my official hometown, right on the Arctic Circle. I read every wish list. Yours says 'a validated business idea', so I left your report in the mailbox." });
     const tree = xmasTree(5.5, { bulbs: 170 });
     tree.position.set(X0 + 34, 0, 5.4);
@@ -568,7 +568,7 @@ export function addChristmas({ scene, world, renderer, camera }) {
     sm.rotation.y = 0.2;
     root.add(sm);
     blockers.push({ x: X0 + 5.5, z: 4.6, r: 0.8 });
-    world.things.push({ name: "Lumiukko", role: "Snowman", kind: "thing", mesh: sm,
+    world.things.push({ name: "Lumiukko", role: "Snowman", kind: "thing", station: "rovaniemi", mesh: sm,
       info: "A lumiukko in a Santa hat. At −25 °C he'll last until April." });
     // fairy lights strung along the path, between the torch posts
     for (const side of [-1, 1]) {

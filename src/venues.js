@@ -320,7 +320,7 @@ export function buildHelsinkiStation({ xMin, xMax, zBack, zFront, gates = [], ga
   const kioskSign = textPlane("KIOSK · COFFEE", 2.3, 0.4, { color: "#fff", bg: "#9a3412", font: "bold 60px system-ui" });
   kioskSign.position.set(xMin + 2.2, 2.65, zFront - 1.48);
   interior.add(kiosk, kioskSign);
-  for (const bx of [cx - 6, cx - 1, cx + 4]) {
+  for (const bx of [cx - 6.6, cx - 3.8, cx + 4]) {
     const bench = box(2.2, 0.45, 0.6, mat(0x6b4f3a));
     bench.position.set(bx, 0.45, (zFront + zBack) / 2 + 1.6);
     interior.add(bench);
