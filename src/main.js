@@ -244,7 +244,8 @@ async function initOffice() {
       <p class="perk">${perk}</p>
       <span class="model">Claude ${modelName(config.models[key])}</span>
       <button data-tier="${key}">${cta}</button>
-      ${key !== "eco" && config.judgePass ? `<button class="judge" data-tier="${key}" data-judge="1">Judge pass</button>` : ""}
+      ${key !== "eco" ? `<span class="creem-badge" title="CREEM is the merchant of record: card, tax and receipt">🔒 Checkout by <b>CREEM</b> · VAT incl.</span>` : `<span class="creem-badge">Upgrade any time via <b>CREEM</b></span>`}
+      ${key !== "eco" && config.judgePass ? `<button class="judge" data-tier="${key}" data-judge="1" title="Skips the CREEM test checkout so judges can ride straight away">Judge pass · skip CREEM checkout</button>` : ""}
     </div>`;
   $("tickets").innerHTML =
     card("eco", `A quick scan of your top ${t.eco.competitors} competitors.`, "Board free") +
@@ -331,6 +332,29 @@ function board(id, tier, idea) {
   scheduleEasterEggs();
 }
 
+// The conductor comes through and checks your ticket: the moment CREEM shows up on the train.
+function ticketCheckLine(pay) {
+  if (!pay || pay.via === "free") return { text: "Lippu, kiitos! Eco ticket, free ride. Upgrades are sold through CREEM, just ask.", ok: true };
+  if (pay.via === "judge pass") return { text: `Lippu, kiitos! Judge pass, ${pay.tier}. The €${pay.listPrice} CREEM checkout was skipped for you.`, ok: true };
+  return { text: `Lippu, kiitos! ${pay.tier}, €${pay.amount} paid via CREEM${pay.orderId ? `, order ${pay.orderId}` : ""}. Validated ✓`, ok: true };
+}
+function maybeCheckTicket(now) {
+  if (!journey || journey.phase !== "riding" || journey.ticketChecked || dialog) return;
+  const near = world.conductor.mesh.position.distanceTo(world.player.position) < 2.4;
+  if (!near && now - ridingSince < 28000) return;
+  journey.ticketChecked = true;
+  const { text } = ticketCheckLine(journey.payment);
+  say(world.conductor, text);
+  feed("Konduktööri", text, "found");
+  speak("Ticket, please!");
+  const pay = journey.payment;
+  const toast = document.createElement("div");
+  toast.className = "creem-toast";
+  toast.innerHTML = `<span class="ck">✓</span><div><b>${pay?.via === "free" ? "Free ride" : pay?.via === "judge pass" ? "Judge pass" : `€${pay?.amount ?? ""} paid`}</b><small>${escapeHtml(pay?.tier || "")} · ticket checked · CREEM${pay?.mode === "test" ? " test mode" : ""}</small></div>`;
+  $("hud").appendChild(toast);
+  setTimeout(() => toast.remove(), 5500);
+}
+
 function departIfBoarded() {
   if (journey?.phase !== "platform" || !world.isAboard()) return; // fully inside, not standing in the doorway
   journey.phase = "riding";
@@ -377,6 +401,7 @@ async function poll() {
     if (j.personas?.length && !Object.keys(world.passengers).length)
       world.setupPassengers(j.personas, (a) => nameTag(a, `${a.name} <small>Passenger</small>`));
     journey.personas = j.personas || journey.personas;
+    journey.payment = j.payment || journey.payment;
     showKeenableThoughts();
     if (j.question && (!activeQuestion || activeQuestion.id !== j.question.id)) {
       if (dialog || anyoneWalking() || journey.phase !== "riding") pendingQuestion = j.question;
@@ -777,7 +802,7 @@ function loadHistory() {
 }
 function saveToHistory(j) {
   if (!j.report) return;
-  const entry = { id: j.id, idea: j.idea, tier: j.tier, at: j.at, report: j.report, sources: j.sources, personas: j.personas, landingReady: j.landingReady };
+  const entry = { id: j.id, idea: j.idea, tier: j.tier, at: j.at, report: j.report, sources: j.sources, personas: j.personas, landingReady: j.landingReady, payment: j.payment };
   const list = [entry, ...loadHistory().filter((h) => h.id !== j.id)].slice(0, 20);
   try {
     localStorage.setItem(HISTORY_KEY, JSON.stringify(list));
@@ -905,6 +930,7 @@ function tick() {
     updateLabels(near);
     if (p >= 1 && journey.researchDone && journey.phase === "riding") arriveAtStation();
     departIfBoarded();
+    maybeCheckTicket(now);
     const cold = world.coldness();
     $("frost").style.opacity = cold * 0.85;
     if (journey.phase === "platform" && !near && !dialog) {

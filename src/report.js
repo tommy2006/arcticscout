@@ -69,6 +69,15 @@ function barChart(rows, { unit = "", max = null, highlightLabel = "" } = {}) {
   </svg>${highlightLabel ? `<div class="rp-legend"><span class="sw"></span>Competitors <span class="sw hi"></span>${esc(highlightLabel)}</div>` : ""}`;
 }
 
+// the ride's ticket, as a receipt strip: who took the money (CREEM), what, and the order
+function receipt(pay) {
+  if (!pay) return "";
+  const what =
+    pay.via === "free" ? "Free Eco ride" : pay.via === "judge pass" ? `Judge pass · CREEM checkout (€${pay.listPrice}) skipped` : `€${pay.amount} paid`;
+  return `<div class="rp-receipt"><span class="tk">🎟</span><span><b>${esc(pay.tier)}</b> · ${esc(what)}</span>
+    <span class="by">via <b>CREEM</b>${pay.mode === "test" ? " · test mode" : ""}${pay.orderId ? ` · order <code>${esc(pay.orderId)}</code>` : pay.checkoutId ? ` · checkout <code>${esc(pay.checkoutId)}</code>` : ""}</span></div>`;
+}
+
 const section = (title, body, { open = false, count = null } = {}) =>
   body ? `<details class="rp-sec"${open ? " open" : ""}><summary>${esc(title)}${count != null ? ` <span class="rp-count">${count}</span>` : ""}</summary><div class="rp-body">${body}</div></details>` : "";
 
@@ -96,6 +105,7 @@ export function renderReport(journey, config, { forFile = false } = {}) {
   let html = `<div class="rp">
   <div class="rp-head"><div class="rp-idea">${esc(journey.idea)}</div>
     <div class="rp-chips"><span>${esc(tier.label)}</span>${model ? `<span>Claude ${esc(model)}</span>` : ""}<span>${r.sourcesCount ?? 0} sources via Keenable</span><span>${esc(when)}</span></div></div>
+  ${receipt(journey.payment)}
   <div class="rp-kpis">
     <div class="kpi"><b>${comps.length}</b><span>competitors</span></div>
     <div class="kpi"><b>${prices.length ? `${eur(Math.min(...prices))}–${eur(Math.max(...prices))}` : "—"}</b><span>${prices.length ? `${unit === "mo" ? "per month" : "entry prices"} · median ${eur(median(prices))}` : "no public prices found"}</span></div>
@@ -151,7 +161,11 @@ export function renderReport(journey, config, { forFile = false } = {}) {
       "Recommended pricing",
       `<div class="price-tiers">${recTiers
         .map((t) => `<div class="pt"><div class="n">${esc(t.name)}</div><div class="p">€${esc(t.price_eur)}<small>${t.billing === "monthly" ? "/mo" : " once"}</small></div><div>${esc(clip(t.includes, 90))}</div></div>`)
-        .join("")}</div>${ul(bullets(r.pricingRecommendation.rationale, 2), 140)}${forFile ? "" : `<p><button id="launch-pricing">Launch these prices in CREEM</button></p><div id="launch-result"></div>`}`,
+        .join("")}</div>${ul(bullets(r.pricingRecommendation.rationale, 2), 140)}${
+        forFile
+          ? ""
+          : `<div class="creem-launch"><div><b>Launch with CREEM</b><small>Creates these tiers as real CREEM products with live checkout links. CREEM handles payments, VAT and receipts.</small></div><button id="launch-pricing">Launch these prices in CREEM</button><div id="launch-result"></div></div>`
+      }`,
       { open: true }
     );
   const hist = (r.pricingHistory || []).filter((h) => h.change && !/not found/i.test(h.change));

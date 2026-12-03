@@ -42,7 +42,7 @@ app.post("/api/webhooks/creem", express.raw({ type: "*/*" }), (req, res) => {
   const obj = evt.object || evt.data || {};
   const requestId = obj.request_id || obj.checkout?.request_id || obj.metadata?.journey_id;
   console.log(`[creem] ${type} request_id=${requestId}`);
-  if (type === "checkout.completed" && requestId && jobs.has(requestId)) markPaid(jobs.get(requestId), "webhook");
+  if (type === "checkout.completed" && requestId && jobs.has(requestId)) markPaid(jobs.get(requestId), "webhook", obj);
   res.sendStatus(200);
 });
 
@@ -58,10 +58,31 @@ function start(job) {
   });
 }
 
-function markPaid(job, via) {
+// The ride's ticket, as the game shows it (conductor check, receipt in the report).
+function ticketFor(job, via, checkout = null) {
+  const tier = research.TIERS[job.tier];
+  const test = /test-api/.test(process.env.CREEM_API_BASE || "test-api");
+  const order = checkout?.order;
+  return {
+    provider: "CREEM",
+    via, // "checkout" | "webhook" | "judge pass" | "free"
+    tier: tier.label,
+    // what CREEM actually charged (cents → €), falling back to our list price
+    amount: via === "free" || via === "judge pass" ? 0 : typeof order === "object" && order?.amount_paid != null ? order.amount_paid / 100 : tier.priceEur,
+    listPrice: tier.priceEur,
+    currency: "EUR",
+    mode: test ? "test" : "live",
+    checkoutId: job.checkoutId || null,
+    orderId: (typeof order === "string" ? order : order?.id) || null,
+    at: Date.now(),
+  };
+}
+function markPaid(job, via, checkout = null) {
   if (job.paid) return;
   job.paid = { via, at: Date.now() };
-  job.events.push({ at: Date.now(), agent: "conductor", text: `Ticket validated (${via}). Welcome aboard!`, kind: "info" });
+  job.payment = ticketFor(job, via, checkout);
+  const msg = via === "judge pass" ? "Judge pass accepted: CREEM test checkout skipped. Welcome aboard!" : `Payment confirmed by CREEM (€${job.payment.amount}). Welcome aboard!`;
+  job.events.push({ at: Date.now(), agent: "conductor", text: msg, kind: "info" });
   start(job);
 }
 
@@ -79,6 +100,7 @@ function view(job, since = 0) {
     eventCount: job.events.length,
     report: job.status === "done" ? job.report : null,
     landingReady: Boolean(job.landing),
+    payment: job.payment || null,
     sources: job.status === "done" ? job.sources : null,
   };
 }
@@ -126,6 +148,7 @@ app.post("/api/journeys", async (req, res) => {
   jobs.set(job.id, job);
 
   if (tier === "eco") {
+    job.payment = ticketFor(job, "free");
     start(job);
     return res.json({ id: job.id });
   }
@@ -163,7 +186,7 @@ app.get("/api/journeys/:id", async (req, res) => {
     job.lastCheck = Date.now();
     try {
       const co = await creem.getCheckout(job.checkoutId);
-      if (co.status === "completed") markPaid(job, "checkout");
+      if (co.status === "completed") markPaid(job, "checkout", co);
     } catch (e) {
       console.warn("[creem] checkout lookup failed:", e.message);
     }
