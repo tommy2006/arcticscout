@@ -759,8 +759,8 @@ function showReport(rep) {
       try {
         const r = await api(`/api/journeys/${rep.id}/launch-pricing`, { method: "POST", body: JSON.stringify({ idea: rep.idea, tier: rep.tier, report: rep.report }) });
         $("launch-result").innerHTML = r.created
-          .map((c) => `✔ ${escapeHtml(c.name)} · €${c.price_eur} ${c.billing} · <a href="${c.checkoutUrl}" target="_blank" rel="noopener">checkout link</a>`)
-          .join("<br>");
+          .map((c) => `✔ ${escapeHtml(c.name)} · €${c.price_eur} ${c.billing} · <a href="${escapeHtml(c.url || c.checkoutUrl)}" target="_blank" rel="noopener">payment page</a>`)
+          .join("<br>") + `<br><small>Your landing page's Buy buttons go to these CREEM pages.</small>`;
         launch.textContent = "Launched in CREEM";
       } catch (e) {
         $("launch-result").textContent = e.status === 404 ? "This ride is no longer on the server. Launch from a fresh Extra Plus ride." : e.message;

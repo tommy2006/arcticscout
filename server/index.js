@@ -7,7 +7,7 @@ import * as llm from "./llm.js";
 import * as keenable from "./keenable.js";
 import * as passengers from "./passengers.js";
 import * as tts from "./tts.js";
-import { landingPage } from "./landing.js";
+import { landingPage, withBuyLinks } from "./landing.js";
 import fs from "node:fs";
 import pathLib from "node:path";
 
@@ -214,12 +214,13 @@ function jobOrPosted(req) {
   return rebuilt;
 }
 
-app.post("/api/journeys/:id/launch-pricing", async (req, res) => {
-  const job = jobOrPosted(req);
-  const tiers = job?.report?.pricingRecommendation?.tiers;
-  if (!job || job.tier !== "plus" || !tiers?.length) return res.status(400).json({ error: "Only for Extra Plus reports" });
-  if (!creem.enabled()) return res.status(400).json({ error: "CREEM is not configured" });
-  try {
+// Turn the recommended pricing into real CREEM products (once per ride). Each gets a permanent public
+// payment page (product_url) for the landing page's buy buttons, plus a one-off checkout link.
+async function ensureLaunched(job) {
+  if (job.launched) return job.launched;
+  const tiers = job.report?.pricingRecommendation?.tiers;
+  if (!tiers?.length || !creem.enabled()) return null;
+  job.launching ||= (async () => {
     const created = [];
     for (const t of tiers.slice(0, 3)) {
       const price = Math.max(100, Math.round(Number(t.price_eur || 0) * 100));
@@ -233,9 +234,20 @@ app.post("/api/journeys/:id/launch-pricing", async (req, res) => {
         ...(monthly ? { billing_period: "every-month" } : {}),
       });
       const co = await creem.createCheckout({ productId: p.id, requestId: `${job.id}-${p.id}` });
-      created.push({ name: t.name, price_eur: price / 100, billing: monthly ? "monthly" : "once", productId: p.id, checkoutUrl: co.checkout_url });
+      created.push({ name: t.name, price_eur: price / 100, billing: monthly ? "monthly" : "once", productId: p.id, url: p.product_url || co.checkout_url, checkoutUrl: co.checkout_url });
     }
-    res.json({ created });
+    job.launched = created;
+    return created;
+  })().finally(() => (job.launching = null));
+  return job.launching;
+}
+
+app.post("/api/journeys/:id/launch-pricing", async (req, res) => {
+  const job = jobOrPosted(req);
+  if (!job || job.tier !== "plus" || !job.report?.pricingRecommendation?.tiers?.length) return res.status(400).json({ error: "Only for Extra Plus reports" });
+  if (!creem.enabled()) return res.status(400).json({ error: "CREEM is not configured" });
+  try {
+    res.json({ created: await ensureLaunched(job) });
   } catch (e) {
     res.status(502).json({ error: e.message });
   }
@@ -261,7 +273,14 @@ app.post("/api/journeys/:id/landing", async (req, res) => {
   if (!job?.report) return res.status(400).json({ error: "This ride's report isn't available. Take a new ride." });
   try {
     job.landing ||= await (job.landingPromise ||= landingPage(job)); // usually already built during the ride
-    res.json({ html: job.landing });
+    // the page's buy buttons go to real CREEM payment pages (created now if "Launch in CREEM" wasn't pressed yet)
+    let links = null;
+    try {
+      links = await ensureLaunched(job);
+    } catch (e) {
+      console.warn("[landing] CREEM launch failed:", e.message);
+    }
+    res.json({ html: withBuyLinks(job.landing, links), buyLinks: links || [] });
   } catch (e) {
     res.status(502).json({ error: e.message });
   }
