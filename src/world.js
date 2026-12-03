@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { buildHelsinkiStation, buildKaamosLodge } from "./venues.js";
 
 // Train layout along +x: car -1 = sauna + ice bath, 0 = Eco, 1 = Extra / Extra Plus, 2 = restaurant.
 const L = 16; // carriage length
@@ -490,7 +491,19 @@ export function buildWorld(scene) {
   station.add(stationSign);
   station.position.set(carX(-1) - L / 2 - 10, 0, PLAT_Z0 + 6);
   station.rotation.y = Math.PI / 2;
+  station.visible = false; // replaced by the Helsinki Central model below
   scene.add(station);
+  // Helsinki Central railway station at the start, Kaamos Lodge (with the path from the train) at the end
+  // the station stands right beside the train: gates in the hall's back wall open onto the Eco and Extra doors
+  const GATES = [carX(0) + DOOR_LOCAL, carX(1) + DOOR_LOCAL];
+  const hcx = (GATES[0] + GATES[1]) / 2;
+  const helsinki = buildHelsinkiStation({ xMin: hcx - 11.5, xMax: hcx + 11.5, zBack: PLAT_Z0 + 0.3, zFront: PLAT_Z1 - 3, gates: GATES, gateLabels: ["TRACK 9 · ECO", "TRACK 9 · EXTRA"] });
+  helsinki.root.position.y = 0.012; // sit just above the platform slab (no z-fighting)
+  scene.add(helsinki.root);
+  const LODGE_X0 = carX(2) + L / 2 + 2;
+  const lodge = buildKaamosLodge({ xStart: LODGE_X0, xEnd: LODGE_X0 + 40, zMin: 3, zMax: 17 });
+  lodge.root.position.y = 0.015;
+  scene.add(lodge.root);
   // platform sign that names the station
   const platSignPost = box(0.12, 2.4, 0.12, mat(0x1f2937));
   platSignPost.position.set(carX(0) + 3, 1.2, PLAT_Z0 + 3);
@@ -530,7 +543,7 @@ export function buildWorld(scene) {
       glow.position.y = 1.8;
       mb.add(flag, glow);
     }
-    mb.position.set(carX(1) - 2 + (k - MINE) * 0.9, 0, PLAT_Z1 - 1.5);
+    mb.position.set(LODGE_X0 + 3 + k * 1.4, 0, 7.7); // along the far side of the path to Kaamos Lodge
     mailRow.add(mb);
     mailboxes.push({ name: mine ? "Your mailbox" : fam, role: mine ? "Your report is inside" : "Mailbox", kind: mine ? "mailbox" : "thing", info: `The ${fam} family's mailbox. Not yours. Finns trust each other's mailboxes, so don't open it.`, mesh: mb, family: fam });
   });
@@ -539,8 +552,8 @@ export function buildWorld(scene) {
   for (let k = 0; k < 40; k++) {
     const d = new THREE.Mesh(new THREE.SphereGeometry(0.6 + Math.random() * 0.8, 10, 6), driftM);
     d.scale.y = 0.25;
-    do d.position.set(carX(1) - 14 + Math.random() * 26, 0, PLAT_Z0 + 2 + Math.random() * (PLAT_Z1 - PLAT_Z0 - 3));
-    while ([carX(0), carX(1)].some((c) => Math.abs(d.position.x - (c + DOOR_LOCAL)) < 2) && d.position.z < PLAT_Z0 + 7);
+    do d.position.set(carX(1) - 14 + Math.random() * 70, 0, PLAT_Z0 + 2 + Math.random() * (PLAT_Z1 - PLAT_Z0 - 3));
+    while (([carX(0), carX(1)].some((c) => Math.abs(d.position.x - (c + DOOR_LOCAL)) < 2) && d.position.z < PLAT_Z0 + 7) || (d.position.x > LODGE_X0 - 2 && Math.abs(d.position.z - 10) < 1.8));
     mailRow.add(d);
   }
 
@@ -1116,7 +1129,7 @@ export function buildWorld(scene) {
 
   // ---------- interaction ----------
   function nearestInteractable() {
-    const cands = [...Object.values(agents), ...Object.values(passengers), conductor, ...extras, ...things, ...(mailRow.visible ? mailboxes : [])];
+    const cands = [...Object.values(agents), ...Object.values(passengers), conductor, ...extras, ...things, ...(mailRow.visible ? mailboxes : []), ...(helsinki.root.visible ? helsinki.things : []), ...(lodge.root.visible ? lodge.things : [])];
     let best = null;
     let bestD = 1.7;
     for (const c of cands) {
@@ -1145,7 +1158,12 @@ export function buildWorld(scene) {
     if (insideOk(x, z)) return true;
     if (!doorsOpen) return false;
     if (doorXs.some((d) => Math.abs(x - d) < DOOR_W / 2 - 0.15) && z > -0.42 && z < PLAT_Z0 + 0.6) return true;
-    return z >= PLAT_Z0 + 0.3 && z <= PLAT_Z1 - 0.4 && x > carX(-1) - L / 2 - 14 && x < carX(2) + L / 2 + 4;
+    // the open platform (not at Helsinki: there you go through the station hall)
+    if (stationName !== "helsinki" && z >= PLAT_Z0 + 0.3 && z <= PLAT_Z1 - 0.4 && x > carX(-1) - L / 2 - 14 && x < carX(2) + L / 2 + 4) return true;
+    const inRect = (r) => x > r.x0 && x < r.x1 && z > r.z0 && z < r.z1;
+    if (stationName === "helsinki" && helsinki.walk.some(inRect)) return true;
+    if (stationName === "rovaniemi" && lodge.walk.some(inRect)) return !lodge.blockers.some((b) => Math.hypot(x - b.x, z - b.z) < b.r);
+    return false;
   }
   const isOutside = () => player.position.z > W / 2;
   function setStation(name) {
@@ -1161,8 +1179,11 @@ export function buildWorld(scene) {
     platSign = makeSign(name === "rovaniemi" ? "Rovaniemi" : "Helsinki", "#2f9e44");
     platSign.position.set(carX(0) + 3, 2.55, PLAT_Z0 + 3);
     scene.add(platSign);
+    platSign.visible = platSignPost.visible = name !== "helsinki"; // at Helsinki the station hall stands here
     platM.color.set(name === "rovaniemi" ? 0xf1f5f9 : 0x9ca3af);
     mailRow.visible = name === "rovaniemi";
+    helsinki.root.visible = name === "helsinki";
+    lodge.root.visible = name === "rovaniemi";
   }
   function wear(id) {
     if (gear.has(id)) return false;
@@ -1191,6 +1212,9 @@ export function buildWorld(scene) {
   const minX = carX(-1) - L / 2 + 0.5;
   const maxX = carX(2) + L / 2 - 0.5;
   function update(dt, progress, keys, canMove) {
+    if (helsinki.root.visible) helsinki.update(player);
+    // keep background scenery trees out of the station square and the lodge grounds while stopped there
+    const clearX = stationName === "helsinki" ? [hcx - 30, hcx + 30] : stationName === "rovaniemi" ? [34, 100] : null;
     time += dt;
     speedNow += (speedTarget - speedNow) * Math.min(1, dt * 1.5);
     const snow = THREE.MathUtils.smoothstep(progress, 0.3, 0.75);
@@ -1219,6 +1243,7 @@ export function buildWorld(scene) {
 
     const speed = 26 * speedNow;
     for (const t of trees) {
+      t.visible = !(clearX && speedNow < 0.05 && t.position.x > clearX[0] && t.position.x < clearX[1] && t.position.z > 0 && t.position.z < 40);
       t.position.x -= speed * dt * (Math.abs(t.position.z) < 15 ? 1 : 0.6);
       if (t.position.x < -100) t.position.x += 220;
       t.userData.cap.visible = snow > 0.25 && !t.userData.birch;
@@ -1260,7 +1285,8 @@ export function buildWorld(scene) {
       if (v.lengthSq()) {
         // deep snow + cold outside in Rovaniemi: slower without a jacket and boots
         const mul = world.coldness() > 0 ? 0.4 + 0.3 * gear.size : stationName === "rovaniemi" && isOutside() ? 0.85 : 1;
-        v.normalize().multiplyScalar(4.2 * mul * dt);
+        const jog = keys.has("shift") ? 1.7 : 1; // Shift to jog on the long walks
+        v.normalize().multiplyScalar(4.2 * mul * jog * dt);
         const x = player.position.x, z = player.position.z;
         if (!canStand(x, z)) {
           // safety net: if we're ever somewhere invalid, let any move that heads back to the aisle through
@@ -1328,6 +1354,8 @@ export function buildWorld(scene) {
 
   // ---------- camera ----------
   const camTarget = new THREE.Vector3();
+  const camLook = new THREE.Vector3();
+  let snapCam = false;
   function followCamera(camera, dt, riding) {
     if (!riding) {
       const t = performance.now() / 9000;
@@ -1336,8 +1364,16 @@ export function buildWorld(scene) {
       return;
     }
     camTarget.lerp(new THREE.Vector3(player.position.x, 0.9, player.position.z), 1 - Math.exp(-dt * 5));
-    camera.position.lerp(new THREE.Vector3(camTarget.x, 6.2, camTarget.z + 7.2), 1 - Math.exp(-dt * 4));
-    camera.lookAt(camTarget);
+    // wider shot outside the big buildings so the station facade and the lodge fit on screen
+    const where = world.area();
+    const [camY, camZ, lookY, lookZ] =
+      where === "square" ? [8, 12, 4, -3] : where === "lodge" ? [7, 11, 2.5, -2] : where === "hall" ? [4.6, 8, 3.6, -4] : [6.2, 7.2, 0, 0];
+    const k = snapCam ? 1 : 1 - Math.exp(-dt * 3); // cut, don't fly, when the journey starts
+    if (snapCam) camTarget.set(player.position.x, 0.9, player.position.z);
+    snapCam = false;
+    camera.position.lerp(new THREE.Vector3(camTarget.x, camY, camTarget.z + camZ), k);
+    camLook.lerp(new THREE.Vector3(camTarget.x, camTarget.y + lookY, camTarget.z + lookZ), k);
+    camera.lookAt(camLook);
     // shivering: the camera shakes when you're out in the cold without proper gear
     const c = world.coldness();
     if (c > 0) {
@@ -1362,9 +1398,19 @@ export function buildWorld(scene) {
     isAboard: () => insideOk(player.position.x, player.position.z),
     // 0 = warm, 1 = freezing. Only outside in Rovaniemi; each piece of gear halves it.
     coldness: () => (stationName === "rovaniemi" && isOutside() ? (2 - gear.size) / 2 : 0),
+    // where the player is, for hints: square, hall, platform, train, lodge
+    area() {
+      const { x, z } = player.position;
+      if (Math.abs(z) <= W / 2) return "train";
+      if (stationName === "helsinki" && helsinki.inHall(x, z)) return "hall";
+      if (stationName === "helsinki" && z > PLAT_Z1 - 3) return "square";
+      if (stationName === "rovaniemi" && x > LODGE_X0 - 1) return "lodge";
+      return "platform";
+    },
     placeOnPlatform(tier) {
       const d = tier === "eco" ? doorXs[0] : doorXs[1];
-      player.position.set(d - 4, 0, PLAT_Z0 + 3.5);
+      player.position.copy(helsinki.start);
+      snapCam = true;
       player.rotation.y = Math.PI;
     },
     doorFor: (tier) => new THREE.Vector3(tier === "eco" ? doorXs[0] : doorXs[1], 0, W / 2),

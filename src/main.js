@@ -311,8 +311,8 @@ function board(id, tier, idea) {
   world.setSpeed(0);
   world.placeOnPlatform(tier);
   world.conductor.label ||= nameTag(world.conductor, `Conductor`);
-  feed("Conductor", "Your train is boarding on track 9. Walk in through the glowing yellow door.", "question");
-  announce("The train to Rovaniemi is boarding on track nine. It's minus twenty-five in Lapland, so grab a jacket and boots in the restaurant car.");
+  feed("Conductor", "You're at Helsinki Central. InterCity 23 to Rovaniemi leaves from track 9, right behind the station hall. Walk in and board through the glowing yellow door. Hold Shift to hurry.", "question");
+  announce("InterCity 23 to Rovaniemi is boarding on track nine. It's minus twenty-five in Lapland, so grab a jacket and boots in the restaurant car.");
   poll();
   scheduleEasterEggs();
 }
@@ -324,7 +324,7 @@ function departIfBoarded() {
   world.setDoors(false);
   if (!disrupted) world.setSpeed(1);
   const mins = Math.round(config.ride.expected[journey.tier] / 60) || 1;
-  announce(`Doors closing. Next stop Rovaniemi, in about ${mins} minute${mins === 1 ? "" : "s"}. Your agents are already at work.`);
+  announce(`Doors closing. Welcome aboard InterCity 23. Next stop Rovaniemi, in about ${mins} minute${mins === 1 ? "" : "s"}. Your agents are already at work.`);
   if (pendingQuestion) setTimeout(() => !dialog && pendingQuestion && askQuestion(pendingQuestion), 2500);
 }
 
@@ -334,8 +334,8 @@ function arriveAtStation() {
   world.setStation("rovaniemi");
   world.setDoors(true);
   if (dialog) closeDialog();
-  announce("Rovaniemi, final stop. Your report is in the glowing mailbox by the road. Dress warm!");
-  feed("Conductor", "Rovaniemi! Step out through the yellow door and get your report from your mailbox by the road (press E or O).", "done");
+  announce("Rovaniemi, final stop. Your report is in your mailbox on the path to Kaamos Lodge. Dress warm!");
+  feed("Conductor", "Rovaniemi! Step out through the yellow door and follow the path to Kaamos Lodge (→). Your report is in your mailbox along the way (press E or O).", "done");
   if (world.gear.size < 2) feed("Conductor", "It's −25 °C and you're missing winter gear. You'll be slow and shivering out there.", "warn");
   setTimeout(() => journey?.phase === "arrived" && $("skip-walk").classList.remove("hidden"), 30000);
 }
@@ -591,6 +591,7 @@ function scheduleEasterEggs() {
     "Karelian pies just came out of the oven!",
     "Mulled wine with almonds and raisins, perfect before −25 °C.",
     "Today's special: reindeer stew with lingonberries.",
+    "Salmon soup today! Creamy, with dill and rye bread.",
   ];
   const serverTick = () => {
     if (!journey || journey.done) return;
@@ -767,10 +768,14 @@ function tick() {
     departIfBoarded();
     const cold = world.coldness();
     $("frost").style.opacity = cold * 0.85;
-    if (journey.phase === "platform" && !near && !dialog) { $("hint").classList.remove("hidden"); $("hint").textContent = "Walk into the train through the glowing yellow door"; }
+    if (journey.phase === "platform" && !near && !dialog) {
+      $("hint").classList.remove("hidden");
+      const where = world.area();
+      $("hint").textContent = where === "square" ? "Helsinki Central: walk in through the main doors" : where === "hall" ? "Track 9 is through the gates in the back wall. Board at the yellow door" : "Board through the glowing yellow door";
+    }
     if (journey.phase === "arrived" && !near && !dialog) {
       $("hint").classList.remove("hidden");
-      $("hint").textContent = world.isOutside() ? (cold > 0 ? "Brrr, −25 °C. Find your glowing mailbox by the road" : "Find your glowing mailbox by the road") : "Rovaniemi! Step out through the yellow door";
+      $("hint").textContent = world.isOutside() ? (cold > 0 ? "Brrr, −25 °C. Follow the path to Kaamos Lodge (→), your mailbox glows on the way" : "Follow the path to Kaamos Lodge (→), your mailbox glows on the way") : "Rovaniemi! Step out through the yellow door";
     }
   }
   world.followCamera(camera, dt, Boolean(journey));
