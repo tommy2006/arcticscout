@@ -54,6 +54,11 @@ export function buildWorld(scene) {
   const wheelG = new THREE.CylinderGeometry(0.42, 0.42, 0.11, 22).rotateX(Math.PI / 2);
   const axleG = new THREE.CylinderGeometry(0.06, 0.06, GAUGE + 0.1, 8).rotateX(Math.PI / 2);
   const seats = []; // { x, z, car, kind, taken }
+  const doorPanelM = mat(0xf1f5f9);
+  const doorFrameM = mat(0x374151, { metalness: 0.4, roughness: 0.5 });
+  const sideDoors = []; // boarding doors: { leaves, cx }
+  const endDoors = []; // gangway doors: { leaves, wx, auto, open }
+  let sideDoorOpen = 1;
 
   for (const i of [-1, 0, 1, 2]) {
     const g = new THREE.Group();
@@ -97,6 +102,26 @@ export function buildWorld(scene) {
       const step = box(DOOR_W, 0.08, 0.5, mat(0x9ca3af));
       step.position.set(DOOR_LOCAL, -0.04, W / 2 + 0.2);
       g.add(step);
+      // two leaves that slide apart along the outside of the wall
+      const leaves = [-1, 1].map((sx) => {
+        const leaf = doorLeaf(DOOR_W / 2, 2.05, 0.95, doorPanelM, doorFrameM, glassM, greenM);
+        leaf.position.set(DOOR_LOCAL + (sx * DOOR_W) / 4, 0, W / 2 + 0.11);
+        g.add(leaf);
+        return leaf;
+      });
+      sideDoors.push({ leaves, cx: DOOR_LOCAL });
+    }
+    // glass gangway doors at both ends; they open for whoever walks up. The train's two outer ends stay shut.
+    for (const sx of [-1, 1]) {
+      const outer = (i === -1 && sx < 0) || (i === 2 && sx > 0);
+      const leaves = [-1, 1].map((sz) => {
+        const leaf = doorLeaf(0.55, 2.1, 0.45, doorFrameM, doorFrameM, glassM);
+        leaf.rotation.y = Math.PI / 2;
+        leaf.position.set(sx * (L / 2 - 0.1), 0, sz * 0.275);
+        g.add(leaf);
+        return leaf;
+      });
+      endDoors.push({ leaves, wx: carX(i) + sx * (L / 2 - 0.1), auto: !outer, open: 0 });
     }
     // end walls with a door gap in the middle
     for (const sx of [-1, 1])
@@ -153,12 +178,16 @@ export function buildWorld(scene) {
 
     if (i === 0) {
       for (let x = -L / 2 + 1.4; x < L / 2 - 0.8; x += 1.3)
-        for (const z of [-1.35, -0.82, 0.82, 1.35]) seats.push(addSeat(g, x, z, seatM.eco, 0.5, i, "eco"));
+        for (const z of [-1.35, -0.82, 0.82, 1.35]) {
+          if (z > 0 && Math.abs(x - DOOR_LOCAL) < DOOR_W / 2 + 0.4) continue; // keep the doorway clear
+          seats.push(addSeat(g, x, z, seatM.eco, 0.5, i, "eco"));
+        }
     } else if (i === 1) {
       for (let x = -L / 2 + 1.4; x < 1; x += 1.5)
         for (const z of [-1.3, -0.75, 1.15]) seats.push(addSeat(g, x, z, seatM.extra, 0.55, i, "extra"));
       for (let x = 2; x < L / 2 - 0.8; x += 1.9)
         for (const z of [-1.15, 1.15]) {
+          if (z > 0 && x + 0.95 > DOOR_LOCAL - DOOR_W / 2 - 0.3) continue; // seat + table would stand in the doorway
           seats.push(addSeat(g, x, z, seatM.plus, 0.85, i, "plus"));
           const table = box(0.5, 0.06, 0.5, mat(0x3a2a12));
           table.position.set(x + 0.7, 0.72, z);
@@ -364,18 +393,22 @@ export function buildWorld(scene) {
   const kFloor = box(2.5, 0.012, W - 0.1, mat(0xffffff, { map: tileTexture("#2a2a2a", "#e8e4dc", 2.5 / 0.4, (W - 0.1) / 0.4) }));
   kFloor.position.set(6.7, 0.007, 0);
   const steelM = mat(0xa1a7b0, { metalness: 0.6, roughness: 0.35 });
-  const backCounter = box(0.5, 0.95, 3.4, steelM);
-  backCounter.position.set(7.65, 0.475, 0);
+  // back counter in two parts so the rear door stays clear
+  for (const [z0, z1] of [[-1.7, -0.62], [0.62, 1.7]]) {
+    const bc = box(0.5, 0.95, z1 - z0, steelM);
+    bc.position.set(7.65, 0.475, (z0 + z1) / 2);
+    rest.add(bc);
+  }
   const coffee = box(0.34, 0.46, 0.4, mat(0x1f2937, { metalness: 0.6, roughness: 0.3 }));
-  coffee.position.set(7.62, 1.18, -0.7);
+  coffee.position.set(7.62, 1.18, -1.15);
   const coffeeLight = box(0.02, 0.04, 0.04, new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xef4444, emissiveIntensity: 2 }));
-  coffeeLight.position.set(7.44, 1.3, -0.6);
+  coffeeLight.position.set(7.44, 1.3, -1.05);
   const micro = box(0.36, 0.25, 0.46, mat(0xe5e7eb));
-  micro.position.set(7.62, 1.08, 0.45);
-  rest.add(kFloor, backCounter, coffee, coffeeLight, micro);
+  micro.position.set(7.62, 1.08, 1.0);
+  rest.add(kFloor, coffee, coffeeLight, micro);
   for (let k = 0; k < 4; k++) {
     const c = new THREE.Mesh(cupG, whiteM);
-    c.position.set(7.6, 0.99 + k * 0.07, 1.25);
+    c.position.set(7.6, 0.99 + k * 0.07, 1.5);
     rest.add(c);
   }
   const fridge = box(0.76, 1.9, 0.5, mat(0xd4d4d8, { metalness: 0.3 }));
@@ -506,7 +539,8 @@ export function buildWorld(scene) {
   for (let k = 0; k < 40; k++) {
     const d = new THREE.Mesh(new THREE.SphereGeometry(0.6 + Math.random() * 0.8, 10, 6), driftM);
     d.scale.y = 0.25;
-    d.position.set(carX(1) - 14 + Math.random() * 26, 0, PLAT_Z0 + 2 + Math.random() * (PLAT_Z1 - PLAT_Z0 - 3));
+    do d.position.set(carX(1) - 14 + Math.random() * 26, 0, PLAT_Z0 + 2 + Math.random() * (PLAT_Z1 - PLAT_Z0 - 3));
+    while ([carX(0), carX(1)].some((c) => Math.abs(d.position.x - (c + DOOR_LOCAL)) < 2) && d.position.z < PLAT_Z0 + 7);
     mailRow.add(d);
   }
 
@@ -1244,6 +1278,16 @@ export function buildWorld(scene) {
       stepWalker(a, dt, time);
       a.mesh.position.y = a.sitting ? -0.3 : 0;
     }
+    // boarding doors slide with the station state; gangway doors open for anyone within reach
+    sideDoorOpen += ((doorsOpen ? 1 : 0) - sideDoorOpen) * Math.min(1, dt * 5);
+    for (const d of sideDoors)
+      d.leaves.forEach((leaf, k) => (leaf.position.x = d.cx + (k ? 1 : -1) * (DOOR_W / 4 + sideDoorOpen * (DOOR_W / 2 - 0.04))));
+    const movers = [player, conductor.mesh, ...walkers.map((w) => w.mesh)];
+    for (const d of endDoors) {
+      const near = d.auto && movers.some((m) => Math.abs(m.position.x - d.wx) < 1.7 && Math.abs(m.position.z) < 1.0);
+      d.open += ((near ? 1 : 0) - d.open) * Math.min(1, dt * 7);
+      d.leaves.forEach((leaf, k) => (leaf.position.z = (k ? 1 : -1) * (0.275 + d.open * 0.5)));
+    }
     for (const a of extras) a.mesh.position.y = a.baseY ?? -0.3;
     // Tiina drifts between the till and the coffee machine
     server.mesh.position.z = 0.25 + Math.sin(time * 0.35) * 0.5;
@@ -1564,5 +1608,30 @@ function makeTonttu() {
   hat.position.y = 0.42;
   hat.rotation.z = 0.15;
   g.add(body, head, beard, hat);
+  return g;
+}
+
+// A door leaf spanning `w` along x: solid lower panel, glass above, framed. Optional livery stripe.
+function doorLeaf(w, h, lowH, panelM, frameM, glassM, stripeM) {
+  const g = new THREE.Group();
+  const low = box(w, lowH, 0.04, panelM);
+  low.position.y = lowH / 2;
+  const pane = new THREE.Mesh(new THREE.BoxGeometry(w - 0.1, h - lowH - 0.1, 0.02), glassM);
+  pane.position.y = lowH + (h - lowH) / 2;
+  const top = box(w, 0.07, 0.045, frameM);
+  top.position.y = h - 0.035;
+  const mid = box(w, 0.05, 0.045, frameM);
+  mid.position.y = lowH;
+  g.add(low, pane, top, mid);
+  for (const sx of [-1, 1]) {
+    const stile = box(0.05, h, 0.045, frameM);
+    stile.position.set(sx * (w / 2 - 0.025), h / 2, 0);
+    g.add(stile);
+  }
+  if (stripeM) {
+    const stripe = box(w, 0.14, 0.045, stripeM);
+    stripe.position.y = 0.64;
+    g.add(stripe);
+  }
   return g;
 }

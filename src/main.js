@@ -50,25 +50,63 @@ let disrupted = false;
 let soundOn = true;
 
 // ---------- voice (browser text-to-speech) ----------
-function speak(text, lang = "en-GB") {
-  if (!soundOn || !("speechSynthesis" in window)) return;
-  const u = new SpeechSynthesisUtterance(text);
-  u.lang = lang;
-  u.rate = lang.startsWith("fi") ? 0.95 : 1.02;
-  const v = speechSynthesis.getVoices().find((x) => x.lang?.startsWith(lang.slice(0, 2)));
+// One voice at a time. Conductor announcements win: they cut off chatter and replace any
+// announcement still waiting, so nothing piles up and plays late. Chatter ("Perkele!", "Löylyä!")
+// only plays when nothing else is being said, otherwise it's dropped.
+const voice = { queue: [], current: null, startedAt: 0 };
+function playNextLine() {
+  if (voice.current || !voice.queue.length) return;
+  const line = voice.queue.shift();
+  const u = new SpeechSynthesisUtterance(line.text);
+  u.lang = line.lang;
+  u.rate = line.lang.startsWith("fi") ? 0.95 : 1.05;
+  const v = speechSynthesis.getVoices().find((x) => x.lang?.startsWith(line.lang.slice(0, 2)));
   if (v) u.voice = v;
+  const done = () => {
+    if (voice.current?.u !== u) return;
+    voice.current = null;
+    playNextLine();
+  };
+  u.onend = u.onerror = done;
+  voice.current = { ...line, u };
+  voice.startedAt = performance.now();
   speechSynthesis.speak(u);
 }
+function stopVoice() {
+  voice.queue.length = 0;
+  voice.current = null;
+  if ("speechSynthesis" in window) speechSynthesis.cancel();
+}
+function voiceOk() {
+  if (!soundOn || !("speechSynthesis" in window) || document.hidden) return false;
+  // some browsers never fire onend for a cancelled or very long line: don't stay stuck on it
+  if (voice.current && performance.now() - voice.startedAt > 20000) voice.current = null;
+  return true;
+}
+// Ambient line: plays only if the voice is free.
+function speak(text, lang = "en-GB") {
+  if (!voiceOk() || voice.current || voice.queue.length) return;
+  voice.queue.push({ text, lang, kind: "chatter" });
+  playNextLine();
+}
+// Conductor announcement (Finnish, then English): interrupts chatter, replaces older waiting announcements.
 function announce(fi, en) {
   say(world.conductor, en);
-  speak(fi, "fi-FI");
-  speak(en, "en-GB");
+  if (!voiceOk()) return;
+  voice.queue = [{ text: fi, lang: "fi-FI", kind: "announce" }, { text: en, lang: "en-GB", kind: "announce" }];
+  if (voice.current?.kind === "chatter") {
+    voice.current = null;
+    speechSynthesis.cancel();
+  }
+  playNextLine();
 }
 $("sound").onclick = () => {
   soundOn = !soundOn;
   $("sound").textContent = soundOn ? "🔊" : "🔇";
-  if (!soundOn) speechSynthesis?.cancel();
+  if (!soundOn) stopVoice();
 };
+// a tab in the background never talks over the one you're looking at
+document.addEventListener("visibilitychange", () => document.hidden && stopVoice());
 
 // ---------- labels & bubbles ----------
 // Name tags only show when you're close to someone (or they're talking), so the
@@ -240,7 +278,7 @@ function board(id, tier, idea) {
   world.placeOnPlatform(tier);
   world.conductor.label ||= nameTag(world.conductor, `Konduktööri <small>Conductor</small>`);
   feed("Konduktööri", "Your train is boarding on track 9. Walk in through the glowing yellow door.", "question");
-  announce("Juna Rovaniemelle lähtee raiteelta yhdeksän.", "The train to Rovaniemi is boarding on track 9. It's minus twenty-five in Lapland tonight, so pick up a jacket and boots in the restaurant car.");
+  announce("Juna Rovaniemelle lähtee raiteelta yhdeksän.", "The train to Rovaniemi is boarding on track nine. It's minus twenty-five in Lapland, so grab a jacket and boots in the restaurant car.");
   poll();
   scheduleEasterEggs();
 }
@@ -251,7 +289,7 @@ function departIfBoarded() {
   ridingSince = performance.now();
   world.setDoors(false);
   if (!disrupted) world.setSpeed(1);
-  announce("Hyvää matkaa! Seuraava pysäkki Rovaniemi.", `Doors closing. Welcome aboard the ${config.productName}. The ride takes about ${Math.round(config.ride.expected[journey.tier] / 60) || 1} minutes. Your agents are already working, so enjoy the sauna and the restaurant car.`);
+  announce("Hyvää matkaa! Seuraava pysäkki Rovaniemi.", `Doors closing. Next stop Rovaniemi, in about ${Math.round(config.ride.expected[journey.tier] / 60) || 1} minutes. Your agents are already at work.`);
   if (pendingQuestion) setTimeout(() => !dialog && pendingQuestion && askQuestion(pendingQuestion), 2500);
 }
 
@@ -261,8 +299,7 @@ function arriveAtStation() {
   world.setStation("rovaniemi");
   world.setDoors(true);
   if (dialog) closeDialog();
-  speak("Rovaniemi. Pääteasema.", "fi-FI");
-  speak("Rovaniemi, final stop. Your report is waiting in your mailbox by the road. The glowing one. Dress warm!", "en-GB");
+  announce("Rovaniemi. Pääteasema.", "Rovaniemi, final stop. Your report is in the glowing mailbox by the road. Dress warm!");
   feed("Konduktööri", "Rovaniemi! Step out through the yellow door and get your report from your mailbox by the road (press E or O).", "done");
   if (world.gear.size < 2) feed("Konduktööri", "It's −25 °C and you're missing winter gear. You'll be slow and shivering out there.", "warn");
   setTimeout(() => journey?.phase === "arrived" && $("skip-walk").classList.remove("hidden"), 30000);
@@ -504,7 +541,11 @@ function scheduleEasterEggs() {
     if (!journey || journey.done) return;
     if (!dialog) {
       const r = Math.random();
-      if (r < 0.5) { say(world.pertti, "PERKELE!"); speak("Perkele!", "fi-FI"); }
+      if (r < 0.5) {
+        say(world.pertti, "PERKELE!");
+        // only audible when you're actually near him
+        if (world.pertti.mesh.position.distanceTo(world.player.position) < 8) speak("Perkele!", "fi-FI");
+      }
       else if (r < 0.8) say(world.sleeper, "Zzz… zzz… is this Oulu?");
       else say(world.pertti, "Who opened the window? It's minus twenty-five!");
     }
@@ -602,7 +643,7 @@ function openMailbox() {
 function resetToOffice() {
   journey = null;
   updateLabels(null);
-  speechSynthesis?.cancel();
+  stopVoice();
   $("report").classList.add("hidden");
   $("hud").classList.add("hidden");
   $("office").classList.remove("hidden");
@@ -611,7 +652,8 @@ $("ride-again").onclick = resetToOffice;
 $("skip-walk").onclick = () => journey?.phase === "arrived" && openMailbox();
 
 // ---------- minimap ----------
-const STOPS = [["Helsinki", 0], ["Tampere", 0.22], ["Oulu", 0.68], ["Rovaniemi", 1]];
+// positions along the rail polyline (fractions of its length), matching the cities on the map
+const STOPS = [["Helsinki", 0], ["Tampere", 0.2], ["Oulu", 0.756], ["Rovaniemi", 1]];
 const railPts = $("rail").getAttribute("points").split(" ").map((p) => p.split(",").map(Number));
 const segLens = railPts.slice(1).map((p, i) => Math.hypot(p[0] - railPts[i][0], p[1] - railPts[i][1]));
 const railLen = segLens.reduce((a, b) => a + b, 0);
@@ -627,8 +669,8 @@ function railPoint(t) {
   }
 }
 $("stops").innerHTML =
-  STOPS.map(([n, t]) => { const p = railPoint(t); return `<circle cx="${p.x}" cy="${p.y}" r="2.6"/><text x="${p.x + 6}" y="${p.y + 3}">${n}</text>`; }).join("") +
-  `<line id="arctic-circle" x1="20" x2="128" y1="74" y2="74"/><text x="78" y="70" class="ac-label">Arctic Circle</text>`;
+  STOPS.map(([n, t]) => { const p = railPoint(t); return `<circle cx="${p.x}" cy="${p.y}" r="2.6"/><text x="${p.x + 6}" y="${p.y + (n === "Rovaniemi" ? 11 : 3)}">${n}</text>`; }).join("") + // Rovaniemi sits just under the Arctic Circle, so its label goes below the dot
+  `<line id="arctic-circle" x1="38.8" x2="90.3" y1="80.7" y2="80.7"/><text x="62" y="78" class="ac-label">Arctic Circle</text>`;
 function updateMap(p) {
   const pt = railPoint(p);
   $("train-dot").setAttribute("cx", pt.x);
