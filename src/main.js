@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { CSS2DRenderer, CSS2DObject } from "three/addons/renderers/CSS2DRenderer.js";
 import { buildWorld } from "./world.js";
 import { renderReport, reportMarkdown, reportFileHtml, download, fileSlug } from "./report.js";
+import { showTeam } from "./team.js";
 import { addChristmas } from "./christmas.js";
 import { addGuide } from "./guide.js";
 import { addOpenWorld } from "./ow/core.js";
@@ -852,7 +853,16 @@ function resetToOffice() {
   $("office").classList.remove("hidden");
   renderHistory();
 }
-$("ride-again").onclick = resetToOffice;
+$("meet-team").onclick = (e) => {
+  e.preventDefault();
+  $("office").classList.add("hidden");
+  showTeam({ onAgain: () => $("office").classList.remove("hidden") });
+};
+// the very end of the journey: the team's tickets for the real IC 23 north
+$("ride-again").onclick = () => {
+  $("report").classList.add("hidden");
+  showTeam({ onAgain: resetToOffice, onBack: () => $("report").classList.remove("hidden") });
+};
 $("skip-walk").onclick = () => journey?.phase === "arrived" && openMailbox();
 
 // ---------- minimap ----------

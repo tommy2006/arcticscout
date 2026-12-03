@@ -568,3 +568,37 @@ body:has(#report:not(.hidden)) #snowfall { display: none; }
 body:has(#ow-mini:not(.hidden)) #ow-pops { top: 182px; }
 body:has(#ow-mini.big:not(.hidden)) #ow-bar { left: calc(min(440px, 100vw - 32px) + 32px); }
 body:has(#ow-mini.big:not(.hidden)) #ow-pops { top: calc(min(300px, 60vh) + 32px); }
+/* ---------- closing screen: the team's tickets for IC 23 ---------- */
+#team { z-index: 40; }
+.team-panel { width: min(1180px, 100%); text-align: center; }
+.team-kicker { font: 13px var(--mono); color: var(--aurora); letter-spacing: .04em; margin: 0 0 8px; }
+.team-title { font: 400 clamp(26px, 4.4vw, 46px) var(--display); color: white; margin: 0 0 8px; line-height: 1.1; }
+.team-sub { color: var(--ice-2); margin: 0 auto 22px; max-width: 620px; font-size: 16px; }
+.team-sub b { color: #ffd25e; }
+.tk-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; text-align: left; }
+@media (max-width: 1000px) { .tk-row { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 560px) { .tk-row { grid-template-columns: 1fr; } }
+.tk { background: #f8fafc; color: #0f172a; border-radius: 18px; padding: 16px 16px 14px; box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45); transform: rotate(var(--rot, 0deg)); transition: transform .2s; }
+.tk:nth-child(1) { --rot: -1.2deg; } .tk:nth-child(2) { --rot: .8deg; } .tk:nth-child(3) { --rot: -.6deg; } .tk:nth-child(4) { --rot: 1.1deg; }
+.tk:hover { transform: rotate(0) translateY(-4px); }
+.tk header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+.tk-brand { font-weight: 900; color: #0f8f4a; letter-spacing: -.01em; }
+.tk-date { font-size: 13px; font-weight: 600; }
+.tk small { display: block; font-size: 11.5px; color: #64748b; }
+.tk b { font-weight: 800; }
+.tk-route { display: flex; align-items: flex-end; justify-content: space-between; margin-bottom: 12px; }
+.tk-route b { font-size: 28px; letter-spacing: -.02em; }
+.tk-arrow { color: #0f8f4a; font-size: 26px; font-weight: 800; padding-bottom: 4px; }
+.tk .r { text-align: right; } .tk .c { text-align: center; }
+.tk-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 4px; margin-bottom: 10px; }
+.tk-grid.two { grid-template-columns: 1fr 1fr; }
+.tk-grid b { font-size: 16px; }
+.tk-grid .c b, .tk-grid .r b { color: #9f1239; }
+.tk-grid.two .r b { color: #0f172a; }
+.tk-bottom { display: flex; gap: 12px; align-items: center; border-top: 1px dashed #cbd5e1; padding-top: 12px; }
+.tk-code { width: 74px; height: 74px; flex: none; fill: #0f172a; }
+.tk-status b { display: block; color: #9f1239; font-size: 14px; }
+.tk-status code { display: block; margin-top: 4px; font: 11px var(--mono); color: #334155; }
+.team-foot { font-size: 12px; color: var(--muted); margin: 22px 0 0; }
+.team-actions { display: flex; gap: 10px; justify-content: center; margin-top: 16px; }
+.powered a { color: var(--ice); }
