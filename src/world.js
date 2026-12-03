@@ -1179,7 +1179,9 @@ export function buildWorld(scene) {
     platSign = makeSign(name === "rovaniemi" ? "Rovaniemi · Napapiiri" : "Helsinki · Helsingfors", "#2f9e44");
     platSign.position.set(carX(0) + 3, 2.55, PLAT_Z0 + 3);
     scene.add(platSign);
-    platSign.visible = platSignPost.visible = name !== "helsinki"; // at Helsinki the station hall stands here
+    // at Helsinki the station hall stands here; while riding there is no station at all
+    platSign.visible = platSignPost.visible = name === "rovaniemi";
+    platform.visible = name !== "riding";
     platM.color.set(name === "rovaniemi" ? 0xf1f5f9 : 0x9ca3af);
     mailRow.visible = name === "rovaniemi";
     helsinki.root.visible = name === "helsinki";

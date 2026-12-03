@@ -290,6 +290,7 @@ function departIfBoarded() {
   journey.phase = "riding";
   ridingSince = performance.now();
   world.setDoors(false);
+  world.setStation("riding"); // the train pulls out: Helsinki Central and the platform are left behind
   if (!disrupted) world.setSpeed(1);
   announce("Hyvää matkaa! Tervetuloa InterCity kahteenkymmeneenkolmeen.", `Doors closing. Welcome aboard InterCity 23. Next stop Rovaniemi, in about ${Math.round(config.ride.expected[journey.tier] / 60) || 1} minutes. Your agents are already at work.`);
   if (pendingQuestion) setTimeout(() => !dialog && pendingQuestion && askQuestion(pendingQuestion), 2500);
