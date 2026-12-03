@@ -337,7 +337,11 @@ function arriveAtStation() {
   world.setStation("rovaniemi");
   world.setDoors(true);
   if (dialog) closeDialog();
-  say(world.conductor, "Rovaniemi, final stop. Your report is in your mailbox on the path to Kaamos Lodge. Dress warm!");
+  // spoken: you've arrived in Lapland and here's what to do next
+  announce(
+    "Rovaniemi, final stop. Welcome to Lapland! Step out through the yellow door and follow the path to Kaamos Lodge. Your report is waiting in the glowing mailbox along the way." +
+      (world.gear.size < 2 ? " It's minus twenty-five out there, so grab a jacket and boots from the restaurant car first." : " Enjoy the snow!")
+  );
   // easter egg: Santa tumbles off his sleigh onto the platform right outside your window
   world.santaFall((santa, line) => {
     santa.label ||= nameTag(santa, "Santa Claus");
